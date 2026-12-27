@@ -3,7 +3,7 @@ from pathlib import Path
 import argparse, json, statistics, re
 
 def fields(line):
-    return {k:float(v) for k,v in re.findall(r'([A-Za-z]+)=(\d+(?:\.\d+)?)',line)}
+    return {k:float(v) for k,v in re.findall(r'([A-Za-z][A-Za-z0-9]*)=(\d+(?:\.\d+)?)',line)}
 
 def summary(path):
     log=(path/'server.log').read_text(encoding='utf-8')

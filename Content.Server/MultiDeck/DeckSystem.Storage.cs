@@ -113,6 +113,18 @@ public sealed partial class DeckSystem
                                         ids.Children.RemoveAt(i);
                         }
                         break;
+                    case "Store":
+                        // A portable store's original map or account may be outside
+                        // this checkpoint. Keep the optional reference unset rather
+                        // than granting ownership or refunds on a different map.
+                        foreach (var field in new[] { "startingMap", "accountOwner" })
+                            if (comp.Children.TryGetValue(field, out var value) && value is YamlScalarNode { Value: "invalid" })
+                                comp.Children.Remove(field);
+                        if (comp.Children.TryGetValue("boughtEntities", out var purchases) && purchases is YamlSequenceNode list)
+                            for (var i = list.Children.Count - 1; i >= 0; i--)
+                                if (list.Children[i] is YamlScalarNode { Value: "invalid" })
+                                    list.Children.RemoveAt(i);
+                        break;
                     case "StationCentcomm":
                     case "StationEmergencyShuttle":
                         foreach (var key in new[] { "mapEntity", "entity", "emergencyShuttle" })

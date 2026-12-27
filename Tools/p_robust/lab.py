@@ -4,6 +4,7 @@ import argparse
 parser=argparse.ArgumentParser(description='Exercise an isolated Windows SS14 development server on loopback.')
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--recovery',action='store_true',help='Test a crash of this disposable server and recover the checkpoint.')
+parser.add_argument('--server',type=Path,help='Unpacked Windows release for --recovery.')
 parser.add_argument('--mode',choices=('on','verify'),default='verify')
 args=parser.parse_args()
 out=args.out.resolve()
@@ -15,8 +16,14 @@ from socket import socket, SOCK_DGRAM, SOCK_STREAM, AF_INET
 for kind in (SOCK_STREAM, SOCK_DGRAM):
     with socket(AF_INET,kind) as sock:
         sock.bind(('127.0.0.1',12142))
-assert (repo/'bin/Content.Server/Content.Server.dll').is_file()
-assert (repo/'bin/Content.Server/BepuPhysics.dll').is_file()
+if args.server:
+    if not args.recovery:
+        parser.error('Only --recovery is supported on release servers.')
+    repo=test=args.server.resolve()
+    assert (test/'Robust.Server.dll').is_file()
+else:
+    assert (test/'Content.Server.dll').is_file()
+assert (test/'BepuPhysics.dll').is_file()
 run=('recovery-' if args.recovery else 'lab-')+mode+'-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
 d=out/run
 d.mkdir()
@@ -28,7 +35,18 @@ def report(*s):
     print(*s,file=f,flush=True)
 report('Test directory:',str(d))
 def launch():
-    return sp.Popen(['dotnet',str(test/'Content.Server.dll'),'--config-file',str(repo/'p-robust.local.toml'),'--cvar','admin.admins_count_in_playercount=true','--cvar','server_performance.slow_tick_logging=true','--cvar','server_performance.slow_tick_threshold_ms=60','--data-dir',str(d/'data'),'--mount-dir',str(repo/'RobustToolbox/Resources'),'--mount-dir',str(repo/'Resources')],cwd=repo,env={**os.environ,'P_DECK_RUST':mode,'P_DECK_LAB':'1','P_DECK_PARALLEL_GAS':'1'},stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT,encoding='utf-8',errors='replace',creationflags=sp.CREATE_NO_WINDOW)
+    launch_args=['dotnet',str(test/('Robust.Server.dll' if args.server else 'Content.Server.dll')),
+                 '--config-file',str(repo/'p-robust.local.toml'),
+                 '--cvar','net.bindto=127.0.0.1','--cvar','status.bind=127.0.0.1:12142',
+                 '--cvar','net.port=12142','--cvar','hub.advertise=false',
+                 '--cvar','admin.admins_count_in_playercount=true',
+                 '--cvar','server_performance.slow_tick_logging=true',
+                 '--cvar','server_performance.slow_tick_threshold_ms=60','--data-dir',str(d/'data')]
+    if not args.server:
+        launch_args.extend(['--mount-dir',str(repo/'RobustToolbox/Resources'),'--mount-dir',str(repo/'Resources')])
+    return sp.Popen(launch_args,cwd=repo,env={**os.environ,'P_DECK_RUST':mode,'P_DECK_LAB':'1','P_DECK_PARALLEL_GAS':'1'},
+                    stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT,encoding='utf-8',errors='replace',
+                    creationflags=sp.CREATE_NO_WINDOW)
 p=launch()
 q=queue.Queue()
 def read():

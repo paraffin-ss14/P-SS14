@@ -29,7 +29,7 @@ dotnet build Content.Server/Content.Server.csproj -c Release -p:RobustILLink=fal
 Copy-Item RobustToolbox/Robust.Server/Physics3D/Native/target/release/p_deck_sections.dll bin/Content.Server/
 python Tools/p_robust/lab.py --mode verify --out checks
 python Tools/p_robust/lab.py --mode on --out checks
-python Tools/p_robust/lab.py --recovery --out checks
+python Tools/p_robust/lab.py --recovery --server C:/Games/P-SS14 --out checks
 python Tools/p_robust/check_hub.py C:/Games/P-SS14 --out checks --station-ticks 600 --pilots 3
 python Tools/p_robust/soak.py C:/Games/P-SS14 --out checks --minutes 120
 ```
