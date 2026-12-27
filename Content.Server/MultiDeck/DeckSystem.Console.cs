@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Content.Server.NPC.Pathfinding;
 using Content.Server.Administration;
 using Content.Shared.Administration;
 using Content.Shared.ActionBlocker;
@@ -23,10 +26,14 @@ public sealed partial class DeckCommand : IConsoleCommand
     public string Description => "Create and inspect a local multideck test shuttle.";
     public string Help => """
         pdeck demo MAP X Y
+        pdeck save GRID SLOT
+        pdeck load SLOT MAP X Y
         pdeck board GRID [PLAYER]
         pdeck leave [PLAYER]
         pdeck stats GRID
         pdeck sample GRID
+        pdeck routes GRID
+        pdeck vents UPPER_GRID open|close
         pdeck inspect ENTITY
         pdeck use ACCESS USER
         pdeck put ENTITY GRID X Y
@@ -45,7 +52,7 @@ public sealed partial class DeckCommand : IConsoleCommand
             var result = _entities.System<DeckSystem>().RunCommand(args);
             shell.WriteLine(result ?? Help);
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or OverflowException)
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or OverflowException or System.IO.IOException or System.IO.InvalidDataException)
         {
             shell.WriteError(e.Message);
         }
@@ -91,6 +98,44 @@ public sealed partial class DeckSystem
 
         switch (args.FirstOrDefault())
         {
+            case "routes" when args.Length == 2:
+            {
+                var grid = Find(1);
+                if (!Vessel(grid).Demo || _routeTestRunning)
+                    throw new InvalidOperationException("Choose a demo grid with no other route test running.");
+                _ = CheckDemoRoutes(grid);
+                return "Queued 64 routes.";
+            }
+            case "vents" when args.Length == 3 && args[2] is "open" or "close":
+            {
+                var grid = Find(1);
+                var ship = Vessel(grid);
+                if (!ship.Demo || ship.Grids.IndexOf(grid) != 1)
+                    throw new InvalidOperationException("Choose the second deck of a demo vessel.");
+                var open = args[2] == "open";
+                var count = 0;
+                foreach (var x in new[] { -3, -1, 1, 3 })
+                foreach (var y in new[] { -2, 2 })
+                {
+                    var at = new Vector2i(x, y);
+                    var hatch = Anchored<DeckHatchComponent>(grid, at);
+                    if (hatch == null && open && Clear(grid, at) && Anchored<DeckAccessComponent>(grid, at) == null)
+                        hatch = SpawnAttachedTo("PDeckHatch", new EntityCoordinates(grid, Center(at)));
+                    if (hatch is not { } uid)
+                        continue;
+                    var comp = Comp<DeckHatchComponent>(uid);
+                    comp.Open = open;
+                    Dirty(uid, comp);
+                    Mark(uid);
+                    count++;
+                }
+                Flush(ship);
+                return $"Vents={count} open={open}";
+            }
+            case "save" when args.Length == 3:
+                return SaveShip(Vessel(Find(1)), args[2]);
+            case "load" when args.Length == 5:
+                return LoadShip(args[1], new MapId(Number(2)), new Vector2(Number(3), Number(4)));
             case "demo" when args.Length == 4:
                 return Demo(new MapId(Number(1)), new Vector2(Number(2), Number(3)));
             case "stats" when args.Length == 2:
@@ -180,6 +225,35 @@ public sealed partial class DeckSystem
             }
             default:
                 return null;
+        }
+    }
+
+    [Dependency] private PathfindingSystem _paths = default!;
+    private bool _routeTestRunning;
+
+    private async Task CheckDemoRoutes(EntityUid grid)
+    {
+        _routeTestRunning = true;
+        try
+        {
+            var requests = new Task<PathResultEvent>[64];
+            for (var i = 0; i < requests.Length; i++)
+            {
+                var start = new EntityCoordinates(grid, Center(new Vector2i(-3, i % 7 - 3)));
+                var end = new EntityCoordinates(grid, Center(new Vector2i(3, (i / 7) % 7 - 3)));
+                requests[i] = _paths.GetPath(start, end, 0, 0, 0, CancellationToken.None);
+            }
+            var paths = await Task.WhenAll(requests);
+            var found = paths.Count(p => p.Result == PathResult.Path && p.Path.Count > 0);
+            Log.Info($"Demo routes found={found} total={paths.Length}");
+        }
+        catch (Exception e)
+        {
+            Log.Error($"Demo routes failed: {e}");
+        }
+        finally
+        {
+            _routeTestRunning = false;
         }
     }
 

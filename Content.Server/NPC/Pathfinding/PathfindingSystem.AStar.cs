@@ -61,9 +61,16 @@ public sealed partial class PathfindingSystem
             return PathResult.NoPath;
         }
 
-        currentNode = startNode;
-        request.Frontier.Add((0.0f, startNode));
-        request.CostSoFar[startNode] = 0.0f;
+        // A time-sliced continuation already owns its frontier and start cost.
+        if (request.CostSoFar.Count == 0)
+        {
+            request.Frontier.Add((0.0f, startNode));
+            request.CostSoFar[startNode] = 0.0f;
+        }
+        else if (!request.CostSoFar.ContainsKey(startNode))
+        {
+            return PathResult.NoPath;
+        }
         var count = 0;
         var arrived = false;
 
@@ -124,13 +131,12 @@ public sealed partial class PathfindingSystem
             }
         }
 
-        if (!arrived)
+        if (!arrived || currentNode == null)
         {
             return PathResult.NoPath;
         }
 
         var route = ReconstructPath(request.CameFrom, currentNode);
-        var path = new Queue<EntityCoordinates>(route.Count);
 
         foreach (var node in route)
         {
@@ -140,7 +146,6 @@ public sealed partial class PathfindingSystem
                 return PathResult.NoPath;
             }
 
-            path.Enqueue(node.Coordinates);
         }
 
         DebugTools.Assert(route.Count > 0);

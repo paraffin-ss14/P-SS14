@@ -110,93 +110,61 @@ public sealed partial class PathfindingSystem
 
             // TODO: Often we invalidate the entire chunk when it might be something as simple as an airlock change
             // Would be better to handle that though this was safer and max it's taking is like 1-2ms every half-second.
-            var dirt = new GridPathfindingChunk[comp.DirtyChunks.Count];
-            var idx = 0;
+            // Each pass writes the chunk and its four direct neighbours. A distance-two
+            // colouring avoids concurrent mutations of the same neighbour's HashSet.
+            const int colors = 5;
+            var offsets = new int[colors + 1];
+            static int Color(GridPathfindingChunk chunk)
+            {
+                var origin = chunk.Origin;
+                return ((origin.X % colors + 2 * (origin.Y % colors)) % colors + colors) % colors;
+            }
 
+            var dirt = new GridPathfindingChunk[comp.DirtyChunks.Count];
+            var ordered = new GridPathfindingChunk[dirt.Length];
+            var idx = 0;
             foreach (var origin in comp.DirtyChunks)
             {
                 var chunk = GetChunk(origin, uid, pathfinding);
-                dirt[idx] = chunk;
-                idx++;
+                dirt[idx++] = chunk;
+                offsets[Color(chunk) + 1]++;
             }
-
-            // We force clear portals in a single-threaded context to be safe
-            // as they may not be thread-safe to touch.
+            for (var i = 1; i <= colors; i++)
+                offsets[i] += offsets[i - 1];
             foreach (var chunk in dirt)
             {
+                ordered[offsets[Color(chunk)]++] = chunk;
                 foreach (var (_, poly) in chunk.PortalPolys)
-                {
                     ClearPoly(poly);
-                }
-
                 chunk.PortalPolys.Clear();
-
                 foreach (var portal in chunk.Portals)
-                {
                     dirtyPortals.Add(portal);
+            }
+
+            // offsets now stores exclusive ends. Small batches run inline.
+            void Run(int start, int end, Action<int> action)
+            {
+                if (end - start < 3 || options.MaxDegreeOfParallelism == 1)
+                {
+                    for (var i = start; i < end; i++)
+                        action(i);
                 }
+                else
+                    Parallel.For(start, end, options, action);
             }
-
-            // TODO: Inflate grid bounds slightly and get chunks.
-            // This is for map <> grid pathfinding
-
-            // Without parallel this is roughly 3x slower on my desktop.
-            Parallel.For(0, dirt.Length, options, i =>
+            Run(0, dirt.Length, i => BuildBreadcrumbs(dirt[i], (uid, mapGridComp)));
+            Action<int> clear = i => ClearOldPolys(ordered[i]);
+            Action<int> build = i =>
             {
-                BuildBreadcrumbs(dirt[i], (uid, mapGridComp));
-            });
-
-            const int Division = 4;
-
-            // You can safely do this in parallel as long as no neighbor chunks are being touched in the same iteration.
-            // You essentially do bottom left, bottom right, top left, top right in quadrants.
-            // For each 4x4 block of chunks.
-
-            // i.e. first iteration: 0,0; 2,0; 0,2
-            // second iteration: 1,0; 3,0; 1;2
-            // third iteration: 0,1; 2,1; 0,3 etc
-
-            for (var it = 0; it < Division; it++)
-            {
-                var it1 = it;
-
-                Parallel.For(0, dirt.Length, options, j =>
-                {
-                    var chunk = dirt[j];
-                    // Check if the chunk is safe on this iteration.
-                    var x = Math.Abs(chunk.Origin.X % 2);
-                    var y = Math.Abs(chunk.Origin.Y % 2);
-                    var index = x * 2 + y;
-
-                    if (index != it1)
-                        return;
-
-                    ClearOldPolys(chunk);
-                });
-            }
-
-            // TODO: You can probably skimp on some neighbor chunk caches
-            for (var it = 0; it < Division; it++)
-            {
-                var it1 = it;
-
-                Parallel.For(0, dirt.Length, options, j =>
-                {
-                    var chunk = dirt[j];
-                    // Check if the chunk is safe on this iteration.
-                    var x = Math.Abs(chunk.Origin.X % 2);
-                    var y = Math.Abs(chunk.Origin.Y % 2);
-                    var index = x * 2 + y;
-
-                    if (index != it1)
-                        return;
-
-                    BuildNavmesh(chunk, pathfinding);
+                BuildNavmesh(ordered[i], pathfinding);
 #if DEBUG
-                    Interlocked.Increment(ref updateCount);
+                Interlocked.Increment(ref updateCount);
 #endif
-                });
-            }
+            };
+            for (var i = 0; i < colors; i++)
+                Run(i == 0 ? 0 : offsets[i - 1], offsets[i], clear);
+            for (var i = 0; i < colors; i++)
+                Run(i == 0 ? 0 : offsets[i - 1], offsets[i], build);
 
             // Handle portals at the end after having cleared their neighbors above.
             // We do this because there's no guarantee of where these are for chunks.
@@ -746,8 +714,6 @@ public sealed partial class PathfindingSystem
 
     private void BuildNavmesh(GridPathfindingChunk chunk, Entity<GridPathfindingComponent> pathfinding)
     {
-        var sw = new Stopwatch();
-        sw.Start();
 
         var chunkPolys = chunk.Polygons;
         var component = pathfinding.Comp;

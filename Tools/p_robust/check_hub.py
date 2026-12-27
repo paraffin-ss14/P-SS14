@@ -17,7 +17,7 @@ from pathlib import Path
 if not __debug__:
     raise RuntimeError("Run these assertions without python -O.")
 parser = argparse.ArgumentParser(
-    description="Test a trusted, unpacked Windows V5 server with the official SS14.Loader over localhost."
+    description="Test a trusted, unpacked Windows V6 server with the official SS14.Loader over localhost."
 )
 parser.add_argument("server", type=Path)
 parser.add_argument("--out", type=Path)
@@ -148,7 +148,7 @@ def status():
         {k: v for k, v in data.items() if k in ("name", "map", "preset", "players", "round_id", "run_level")},
     )
     req.close()
-    assert data.get("name") == "SS14 - P-RobustToolbox V5"
+    assert data.get("name") == "SS14 - P-RobustToolbox V6"
     assert data["map"] == "Saltern" and data["run_level"] == 1 and data["preset"] == "Sandbox", data
     return data
 
@@ -345,6 +345,7 @@ try:
         report("No debug runlevel line. Checking player entity on server.")
     time.sleep(3)
     actor = cmd("board " + root, r"Boarded (\d+)")[1]
+    cmd("save " + root + " occupied", "Disembark players")
     time.sleep(1.5)
     inspect(actor, 1)
     use(up, actor)
@@ -409,18 +410,40 @@ try:
     use(build, crew)
     inspect(crew, 3)
     report("PASS: normal stair interaction creates next grid before moving passenger")
+    cmd("routes " + root, "Queued 64 routes")
+    wait("Demo routes found=64 total=64", 25)
+    cmd("vents " + upper + " open", "Vents=8 open=True")
+    time.sleep(2.0)
+    saved = stats()
+    assert saved[1] == "3" and saved[5] == "8"
+    cmd("save " + root + " ship6", r"Saved ship6 levels=3", 60)
+    cmd("save " + root + " ship6", "Slot exists")
+    cmd("save " + root + " ../invalid", "Use a slot name")
+    send("physics3d ship " + mid + " 3600 3600 0 48 8 2")
+    hull = wait(r"Created (\d+)\.")[1]
+    send("physics3d breach " + hull + " 24 4 0 1 4")
+    wait("Breach complete. Fragments=2")
     send("physics3d stats")
-    wait(r"rust=True sections=[1-9][0-9]*")
+    wait(r"rust=True sections=[1-9]\d* splits=[1-9]\d* .*airBatches=[1-9]\d*")
+    report("PASS: 64 routes, air batches, ship save, two detached fragments")
     send("restartroundnow")
     wait("Restarting round!", 20)
     wait("Starting round!", 80)
     send("physics3d stats")
     wait("enabled=True maps=0 bodies=0 active=0", 90)
     send("lsmap")
-    wait(r"(\d+): Saltern, init: True, paused: False, nent: \d+, grids: \d+", 35)
+    new_map = wait(r"(\d+): Saltern, init: True, paused: False, nent: \d+, grids: \d+", 35)[1]
     data2 = status()
     assert data2["round_id"] > data["round_id"]
     report("PASS: next round, clean 3D world")
+    root = cmd("load ship6 " + new_map + " 2600 2600", r"Loaded ship6 base=(\d+) levels=3", 60)[1]
+    time.sleep(2.5)
+    loaded = stats()
+    assert loaded.groups()[:3] == saved.groups()[:3] and loaded[5] == saved[5]
+    assert float(loaded[9]) > 0 and float(loaded[11]) > 50
+    cmd("load ship6 " + new_map + " 2600 2600", "destination is obstructed", 60)
+    assert client.poll() is None and status()["players"] == 1
+    report("PASS: three decks, openings, gas, tiles and mass restored after round change")
 finally:
     if p.poll() is None:
         try:
@@ -455,4 +478,4 @@ assert any("ENABLING sandboxing" in l for l in lines)
 assert any("Runlevel changed to: InGame" in l for l in lines)
 for assembly in ("Content.Shared.Database", "Content.Shared", "Content.Client"):
     assert any(assembly + ": Verified IL" in l for l in lines)
-report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V5 server with Rust")
+report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V6 server with Rust")

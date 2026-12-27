@@ -111,76 +111,62 @@ namespace Content.Server.NPC.Pathfinding
 
             UpdateGrid(options);
             _stopwatch.Restart();
-            var amount = Math.Min(PathTickLimit, _pathRequests.Count);
+            int amount;
+            lock (_pathRequests)
+                amount = Math.Min(PathTickLimit, _pathRequests.Count);
+            if (amount == 0)
+                return;
+
+            // Snapshot before invoking workers. A completion may enqueue another request.
+            var requests = ArrayPool<PathRequest>.Shared.Rent(amount);
             var results = ArrayPool<PathResult>.Shared.Rent(amount);
-
-
-            Parallel.For(0, amount, options, i =>
+            try
             {
-                // If we're over the limit (either time-sliced or hard cap).
-                if (_stopwatch.Elapsed >= PathTime)
-                {
-                    results[i] = PathResult.Continuing;
-                    return;
-                }
+                lock (_pathRequests)
+                    _pathRequests.CopyTo(0, requests, 0, amount);
 
-                var request = _pathRequests[i];
-
-                try
+                void Process(int i)
                 {
-                    switch (request)
+                    results[i] = _stopwatch.Elapsed >= PathTime ? PathResult.Continuing : requests[i] switch
                     {
-                        case AStarPathRequest astar:
-                            results[i] = UpdateAStarPath(astar);
-                            break;
-                        case BFSPathRequest bfs:
-                            results[i] = UpdateBFSPath(_random, bfs);
-                            break;
-                        default:
-                            throw new NotImplementedException();
+                        AStarPathRequest astar => UpdateAStarPath(astar),
+                        BFSPathRequest bfs => UpdateBFSPath(_random, bfs),
+                        _ => throw new NotImplementedException()
+                    };
+                }
+
+                if (amount == 1)
+                    Process(0);
+                else
+                    Parallel.For(0, amount, options, Process);
+
+                // Stable compaction moves the unprocessed tail once, not once per result.
+                lock (_pathRequests)
+                {
+                    var kept = 0;
+                    for (var i = 0; i < amount; i++)
+                    {
+                        if (results[i] == PathResult.Continuing)
+                            _pathRequests[kept++] = requests[i];
                     }
+                    if (kept != amount)
+                        _pathRequests.RemoveRange(kept, amount - kept);
                 }
-                catch (Exception)
+                for (var i = 0; i < amount; i++)
                 {
-                    results[i] = PathResult.NoPath;
-                    throw;
-                }
-            });
-
-            var offset = 0;
-
-            // then, single-threaded cleanup.
-            for (var i = 0; i < amount; i++)
-            {
-                var resultIndex = i + offset;
-                var path = _pathRequests[resultIndex];
-                var result = results[i];
-
-                if (path.Task.Exception != null)
-                {
-                    throw path.Task.Exception;
-                }
-
-                switch (result)
-                {
-                    case PathResult.Continuing:
-                        break;
-                    case PathResult.PartialPath:
-                    case PathResult.Path:
-                    case PathResult.NoPath:
-                        SendDebug(path);
-                        // Don't use RemoveSwap because we still want to try and process them in order.
-                        _pathRequests.RemoveAt(resultIndex);
-                        offset--;
-                        path.Tcs.SetResult(result);
-                        SendRoute(path);
-                        break;
-                    default:
-                        throw new NotImplementedException();
+                    if (results[i] == PathResult.Continuing)
+                        continue;
+                    var path = requests[i];
+                    SendDebug(path);
+                    path.Tcs.TrySetResult(results[i]);
+                    SendRoute(path);
                 }
             }
-
-            ArrayPool<PathResult>.Shared.Return(results);
+            finally
+            {
+                ArrayPool<PathRequest>.Shared.Return(requests, clearArray: true);
+                ArrayPool<PathResult>.Shared.Return(results);
+            }
         }
 
         /// <summary>
@@ -360,7 +346,7 @@ namespace Content.Server.NPC.Pathfinding
             PathFlags flags = PathFlags.None)
         {
             var request = GetRequest(entity, start, end, range, cancelToken, flags);
-            return await GetPath(request, true);
+            return await GetPath(request);
         }
 
         /// <summary>
@@ -467,12 +453,15 @@ namespace Content.Server.NPC.Pathfinding
 
         private void Cleanup()
         {
-            foreach (var request in _pathRequests)
+            PathRequest[] pending;
+            lock (_pathRequests)
             {
-                request.Tcs.TrySetResult(PathResult.NoPath);
+                pending = _pathRequests.ToArray();
+                _pathRequests.Clear();
             }
+            foreach (var request in pending)
+                request.Tcs.TrySetResult(PathResult.NoPath);
 
-            _pathRequests.Clear();
             _portals.Clear();
 
             var grids = new List<EntityUid>();
@@ -526,7 +515,7 @@ namespace Content.Server.NPC.Pathfinding
         }
 
         private async Task<PathResultEvent> GetPath(
-            PathRequest request, bool safe = false)
+            PathRequest request)
         {
             // We could maybe try an initial quick run to avoid forcing time-slicing over ticks.
             // For now it seems okay and it shouldn't block on 1 NPC anyway.
@@ -534,17 +523,8 @@ namespace Content.Server.NPC.Pathfinding
             if (!_enabled)
                 return new PathResultEvent(PathResult.NoPath, new List<PathPoly>());
 
-            if (safe)
-            {
-                lock (_pathRequests)
-                {
-                    _pathRequests.Add(request);
-                }
-            }
-            else
-            {
+            lock (_pathRequests)
                 _pathRequests.Add(request);
-            }
 
             await request.Task;
 

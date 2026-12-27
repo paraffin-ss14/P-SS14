@@ -46,6 +46,7 @@ public sealed partial class DeckSystem
         if (ship.Scan <= 0 && Enabled)
         {
             ship.Scan = .15f;
+            ExchangeOpenings(ship);
             foreach (var cell in ship.Openings)
                 ScanOpening(ship, cell);
         }
@@ -69,6 +70,7 @@ public sealed partial class DeckSystem
             foreach (var uid in _finished)
             {
                 ship.World.Remove(uid);
+                ship.OccupiedShafts.Remove(ship.Falls[uid].At);
                 ship.Falls.Remove(uid);
                 if (!TerminatingOrDeleted(uid))
                     RemComp<DeckFallingComponent>(uid);
@@ -82,11 +84,8 @@ public sealed partial class DeckSystem
     {
         var grid = ship.Grids[cell.Level];
         var at = cell.At;
-        var below = ship.Grids[cell.Level - 1];
-        // An open hatch has air on both sides. A missing tile opens onto the map atmosphere.
-        ExchangeAir(ship, grid, below, at);
         if (Gravity <= 0 || !TryComp<GravityComponent>(grid, out var gravity) || !gravity.Enabled ||
-            Landing(ship, cell.Level, at) == null || ship.Falls.Values.Any(f => f.At == at))
+            ship.OccupiedShafts.Contains(at) || Landing(ship, cell.Level, at) == null)
             return;
 
         _nearby.Clear();
@@ -101,6 +100,7 @@ public sealed partial class DeckSystem
             var spec = new BodySpec3D(Shape3D.Sphere, new Vector3(Radius * 2), Rotation: Rotation3D.Locked, Continuous: true);
             ship.World.Add(uid, spec, new Motion3D(start, Quaternion.Identity));
             ship.Falls.Add(uid, new Fall(cell.Level, at));
+            ship.OccupiedShafts.Add(at);
             EnsureComp<DeckFallingComponent>(uid);
             break;
         }
@@ -138,23 +138,46 @@ public sealed partial class DeckSystem
     private GasMixture? Air(EntityUid grid, Vector2i at, bool excite = false)
         => _atmos.GetTileMixture(grid, Transform(grid).MapUid, at, excite);
 
-    private void ExchangeAir(Ship ship, EntityUid above, EntityUid below, Vector2i at)
+    // An opening may share a gas mixture with the next shaft. Flush before
+    // reusing a mutable mixture to preserve the original pairwise update order.
+    private const int AirBatch = 64;
+    private readonly GasMixture[] _mixtures = new GasMixture[AirBatch];
+    private readonly HashSet<GasMixture> _used = new(ReferenceEqualityComparer.Instance);
+    private void ExchangeOpenings(Ship ship)
     {
-        var a = Air(above, at);
-        var b = Air(below, at);
-        if (a == null || b == null || ReferenceEquals(a, b) || a.Immutable && b.Immutable)
-            return;
-
-        // Use the ordinary atmos heat-capacity calculation for both transfers. Remove
-        // both samples before merging, so gas that just crossed cannot also come back.
-        if (a.TotalMoles + b.TotalMoles < .0001f)
-            return;
-        Air(above, at, true);
-        Air(below, at, true);
-        var down = a.RemoveRatio(.08f);
-        var up = b.RemoveRatio(.08f);
-        _atmos.Merge(b, down);
-        _atmos.Merge(a, up);
-        ship.Exchanged += down.TotalMoles + up.TotalMoles;
+        var count = 0;
+        try
+        {
+            foreach (var cell in ship.Openings)
+            {
+                var above = ship.Grids[cell.Level];
+                var below = ship.Grids[cell.Level - 1];
+                var a = Air(above, cell.At);
+                var b = Air(below, cell.At);
+                if (a == null || b == null || ReferenceEquals(a,b) || a.Immutable && b.Immutable)
+                    continue;
+                if (count == AirBatch || _used.Contains(a) || _used.Contains(b))
+                {
+                    ship.Exchanged = _atmos.ExchangeDeckAir(_mixtures, count, ship.Exchanged);
+                    _used.Clear();
+                    count = 0;
+                }
+                if (a.TotalMoles + b.TotalMoles < .0001f)
+                    continue;
+                Air(above, cell.At, true);
+                Air(below, cell.At, true);
+                if (!a.Immutable) _used.Add(a);
+                if (!b.Immutable) _used.Add(b);
+                _mixtures[count++] = a;
+                _mixtures[count++] = b;
+            }
+            if (count > 0)
+                ship.Exchanged = _atmos.ExchangeDeckAir(_mixtures, count, ship.Exchanged);
+        }
+        finally
+        {
+            _used.Clear();
+            Array.Clear(_mixtures);
+        }
     }
 }

@@ -48,6 +48,7 @@ public sealed partial class DeckSystem : EntitySystem
         public readonly List<EntityUid> Grids = [root];
         public readonly HashSet<Cell> DirtyCells = new();
         public readonly HashSet<Cell> Openings = new();
+        public readonly HashSet<Vector2i> OccupiedShafts = new();
         public readonly Dictionary<EntityUid, Fall> Falls = new();
         public readonly List<LiftTrip> Trips = new();
         public float Accumulator;
