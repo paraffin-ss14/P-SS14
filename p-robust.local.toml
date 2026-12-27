@@ -1,0 +1,36 @@
+# Local SS14 instance running P-RobustToolbox V4.
+# Keep the game and HTTP status endpoints on the same loopback port.
+[net]
+bindto = "127.0.0.1"
+port = 12142
+upnp = false
+tickrate = 30
+
+[status]
+enabled = true
+bind = "127.0.0.1:12142"
+
+[hub]
+advertise = false
+
+[game]
+hostname = "SS14 - P-RobustToolbox V4"
+map = "Saltern"
+map_rotation = false
+# With the lobby disabled, SS14 starts a local Sandbox round.
+lobbyenabled = false
+auto_pause_empty = false
+
+[physics3d]
+enabled = true
+workers = 4
+gravity = 9.81
+
+[server_performance]
+pvs_component_cache = true
+pvs_view_cache = true
+pvs_compact_history = true
+pvs_dense_chunks = true
+pvs_batch_deletions = true
+adaptive_parallelism = true
+adaptive_compression = true
