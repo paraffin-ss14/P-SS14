@@ -7,14 +7,25 @@ public sealed partial class PathfindingSystem
 {
     // One connected component, one traversal policy, one tick. Costs (including
     // doors and access) come from GetTileCost, never from guessed Rust defaults.
-    private sealed class RouteGraph(AStarPathRequest policy)
+    private readonly RouteGraph _routeScratch = new();
+
+    private sealed class RouteGraph
     {
+        public AStarPathRequest? Policy;
+        public void Clear()
+        {
+            Policy = null;
+            Polys.Clear();
+            Index.Clear();
+            Nodes.Clear();
+            Edges.Clear();
+        }
         public readonly List<PathPoly> Polys = new();
         public readonly Dictionary<PathPoly, int> Index = new(ReferenceEqualityComparer.Instance);
         public readonly List<ServerBatch.Node> Nodes = new();
         public readonly List<ServerBatch.Edge> Edges = new();
 
-        public bool Accepts(AStarPathRequest r) => !r.Started && !r.Task.IsCanceled &&
+        public bool Accepts(AStarPathRequest r) => Policy is { } policy && !r.Started && !r.Task.IsCanceled &&
             r.Distance >= 0 && !r.Start.Equals(r.End) && r.Flags == policy.Flags &&
             r.CollisionLayer == policy.CollisionLayer && r.CollisionMask == policy.CollisionMask;
     }
@@ -28,11 +39,17 @@ public sealed partial class PathfindingSystem
             if (requests[k] is not AStarPathRequest { Started: false } first ||
                 first.Task.IsCanceled || GetPoly(first.Start) is not { } root)
                 continue;
-            var graph = new RouteGraph(first);
+            var graph = _routeScratch;
+            graph.Policy = first;
+            // Small batches rarely amortize a full station snapshot.
+            var limit = Math.Clamp(count * 64, NodeLimit, ServerBatch.MaxGraphNodes);
             graph.Index.Add(root, 0);
             graph.Polys.Add(root);
             for (var i = 0; i < graph.Polys.Count; i++)
             {
+                // Respect the same frame budget as the managed pathfinder.
+                if (i % 64 == 0 && _stopwatch.Elapsed >= PathTime)
+                    return null;
                 var current = graph.Polys[i];
                 if (!current.IsValid())
                     return null;
@@ -49,7 +66,7 @@ public sealed partial class PathfindingSystem
                         continue;
                     if (!graph.Index.TryGetValue(next, out var index))
                     {
-                        if (graph.Polys.Count == NodeLimit)
+                        if (graph.Polys.Count == limit)
                         {
                             boundary = true;
                             break;
@@ -58,7 +75,7 @@ public sealed partial class PathfindingSystem
                         graph.Index.Add(next, index);
                         graph.Polys.Add(next);
                     }
-                    if (graph.Edges.Count == 8192)
+                    if (graph.Edges.Count == ServerBatch.MaxGraphEdges)
                         return null;
                     graph.Edges.Add(new ServerBatch.Edge(index, cost));
                 }

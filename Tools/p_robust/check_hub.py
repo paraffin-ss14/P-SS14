@@ -17,10 +17,12 @@ from pathlib import Path
 if not __debug__:
     raise RuntimeError("Run these assertions without python -O.")
 parser = argparse.ArgumentParser(
-    description="Test a trusted, unpacked Windows V7 server with the official SS14.Loader over localhost."
+    description="Test a trusted, unpacked Windows V8 server with the official SS14.Loader over localhost."
 )
 parser.add_argument("server", type=Path)
 parser.add_argument("--out", type=Path)
+parser.add_argument("--pilots", type=int, default=1,
+                    help="Local signed clients for the station benchmark, subject to RAM and server limits.")
 parser.add_argument("--station-ticks", type=int, default=0,
                     help="Run the mixed Saltern test for 120 to 3600 ticks in a fresh local round.")
 parser.add_argument(
@@ -34,6 +36,8 @@ parser.add_argument(
     ),
 )
 args = parser.parse_args()
+if not 1 <= args.pilots <= 300 or args.pilots > 1 and not args.station_ticks:
+    parser.error("Choose 1..300 local pilots and supply --station-ticks for multiplayer tests.")
 if args.station_ticks and not 120 <= args.station_ticks <= 3600:
     parser.error("--station-ticks must be zero or between 120 and 3600")
 test = args.server.resolve()
@@ -152,12 +156,13 @@ def status():
         {k: v for k, v in data.items() if k in ("name", "map", "preset", "players", "round_id", "run_level")},
     )
     req.close()
-    assert data.get("name") == "SS14 - P-RobustToolbox V7"
+    assert data.get("name") == "SS14 - P-RobustToolbox V8"
     assert data["map"] == "Saltern" and data["run_level"] == 1 and data["preset"] == "Sandbox", data
     return data
 
 
 client = None
+additional = []
 try:
     wait(r"Server Version .* -> Ready", 200)
     send("physics3d stats")
@@ -439,12 +444,40 @@ try:
     report("PASS: upper deck collision, native gas exchange and A*")
     if args.station_ticks:
         ticks = args.station_ticks
+        # The test connects only to its own server. Each additional process uses
+        # the same signed distribution and its own guest name and log.
+        memory = (ct.c_ulonglong * 8)()
+        memory[0] = ct.sizeof(memory)
+        for index in range(2, args.pilots + 1):
+            # MEMORYSTATUSEX starts with two DWORDs, then two ULONGLONGs.
+            if not ct.windll.kernel32.GlobalMemoryStatusEx(ct.byref(memory)):
+                raise ct.WinError()
+            if memory[2] < 2 * 1024**3:
+                raise RuntimeError(f"Low available memory after {index-1} clients. Stopping this test.")
+            pilot = f"DeckPilot{index}"
+            options = list(client.args)
+            options[options.index("DeckPilot")] = pilot
+            path = d / f"client-{index}.log"
+            with path.open("w", encoding="utf-8") as sink:
+                instance = sp.Popen(options, cwd=d, env=env, stdin=sp.DEVNULL, stdout=sink,
+                                    stderr=sp.STDOUT, creationflags=sp.CREATE_NO_WINDOW)
+            additional.append((instance, path))
+            for _ in range(90):
+                time.sleep(2)
+                assert instance.poll() is None, (pilot, instance.returncode)
+                if "Runlevel changed to: InGame" in path.read_text(encoding="utf-8", errors="replace"):
+                    break
+            else:
+                raise TimeoutError(pilot)
+            assert status()["players"] == index
+            report("Signed local client in game", index)
         cmd(f"bench {mid} 6 {ticks}", "Station benchmark ships=6 mice=48", 40)
         result = wait(r"Station result ticks=(\d+) .*activeNPC=(\d+) powered=(\d+) activeAir=(\d+) "
                       r"reactions=(\d+) gasShares=(\d+) paths=(\d+)", 90 + ticks / 15)
         assert int(result[1]) == ticks and all(int(v) > 0 for v in result.groups()[1:])
-        assert status()["players"] == 1 and client.poll() is None
-        report("PASS: mixed live station workload with connected client")
+        assert status()["players"] == args.pilots and client.poll() is None
+        assert all(proc.poll() is None for proc, _ in additional)
+        report("PASS: mixed live station workload with connected clients", args.pilots)
     send("restartroundnow")
     wait("Restarting round!", 20)
     wait("Starting round!", 80)
@@ -461,7 +494,7 @@ try:
     assert loaded.groups()[:3] == saved.groups()[:3] and loaded[5] == saved[5]
     assert float(loaded[9]) > 0 and float(loaded[11]) > 50
     cmd("load ship7 " + new_map + " 2600 2600", "destination is obstructed", 60)
-    assert client.poll() is None and status()["players"] == 1
+    assert client.poll() is None and status()["players"] == args.pilots
     report("PASS: three decks, openings, gas, tiles and mass restored after round change")
 finally:
     if p.poll() is None:
@@ -472,6 +505,13 @@ finally:
             if p.poll() is None:
                 p.terminate()
                 p.wait(timeout=10)
+    for instance, path in additional:
+        if instance.poll() is None:
+            try:
+                instance.wait(timeout=4)
+            except sp.TimeoutExpired:
+                instance.terminate()
+                instance.wait(timeout=10)
     if client is not None:
         if client.poll() is None:
             try:
@@ -489,6 +529,13 @@ report("Native checks:", native)
 assert len(native) == 1 and "First section, mode=" + mode in native[0], native
 errors = [l for l in lines if re.search(r"^\[(?:ERRO|FATL|FATAL|ERR |ERROR)", l)]
 assert not errors, errors[:5]
+for _, path in additional:
+    other = path.read_text(encoding="utf-8", errors="replace")
+    assert "ENABLING sandboxing" in other and "Runlevel changed to: InGame" in other
+    assert "Failed to verify engine signature" not in other
+    assert not re.search(r"^\[(?:ERRO|FATL|FATAL|ERR |ERROR)", other, re.M), path
+    for assembly in ("Content.Shared.Database", "Content.Shared", "Content.Client"):
+        assert assembly + ": Verified IL" in other, path
 lines = (d / "client.log").read_text(encoding="utf-8", errors="replace").splitlines()
 errors = [l for l in lines if re.search(r"^\[(?:ERRO|FATL|FATAL|ERR |ERROR)", l)]
 assert not errors, errors[:5]
@@ -497,4 +544,4 @@ assert any("ENABLING sandboxing" in l for l in lines)
 assert any("Runlevel changed to: InGame" in l for l in lines)
 for assembly in ("Content.Shared.Database", "Content.Shared", "Content.Client"):
     assert any(assembly + ": Verified IL" in l for l in lines)
-report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V7 server with Rust")
+report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V8 server with Rust")

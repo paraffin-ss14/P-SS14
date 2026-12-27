@@ -4,6 +4,20 @@ namespace Content.Server.Atmos.EntitySystems;
 
 public sealed partial class AtmosphereSystem
 {
+    internal int ExposeDeckFire(EntityUid upper, EntityUid lower, Vector2i at)
+    {
+        if (!TryComp<Content.Shared.Atmos.Components.GridAtmosphereComponent>(upper, out var top) ||
+            !TryComp<Content.Shared.Atmos.Components.GridAtmosphereComponent>(lower, out var bottom) ||
+            !top.Tiles.TryGetValue(at, out var a) || !bottom.Tiles.TryGetValue(at, out var b) ||
+            a.Hotspot.Valid == b.Hotspot.Valid || a.Air is not {Immutable: false} || b.Air is not {Immutable: false})
+            return 0;
+        var source = a.Hotspot.Valid ? a : b;
+        var destination = a.Hotspot.Valid ? b : a;
+        HotspotExpose(a.Hotspot.Valid ? bottom : top, destination, source.Hotspot.Temperature * .85f,
+            Math.Min(source.Hotspot.Volume, Atmospherics.CellVolume * .25f));
+        return destination.Hotspot.Valid ? 1 : 0;
+    }
+
     private readonly GasMixture _sampleDown = new();
     private readonly GasMixture _sampleUp = new();
     private readonly float[] _input = new float[64 * Atmospherics.AdjustedNumberOfGases];

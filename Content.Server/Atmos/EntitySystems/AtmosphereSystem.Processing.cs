@@ -326,9 +326,12 @@ namespace Content.Server.Atmos.EntitySystems
                 QueueRunTiles(atmosphere.CurrentRunTiles, atmosphere.ActiveTiles);
 
             var number = 0;
-            while (atmosphere.CurrentRunTiles.TryDequeue(out var tile))
+            while (atmosphere.CurrentRunTiles.Count > 0)
             {
-                ProcessCell(ent, tile, atmosphere.UpdateCounter);
+                if (number == 0)
+                    PreviewGas(atmosphere);
+                var tile = atmosphere.CurrentRunTiles.Dequeue();
+                ProcessCell(ent, tile, atmosphere.UpdateCounter, number * Atmospherics.Directions);
 
                 if (number++ < LagCheckIterations)
                     continue;

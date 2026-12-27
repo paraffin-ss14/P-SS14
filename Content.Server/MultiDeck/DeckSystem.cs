@@ -48,6 +48,10 @@ public sealed partial class DeckSystem : EntitySystem
         public readonly List<EntityUid> Grids = [root];
         public readonly UpperHull Upper = new();
         public long Contacts;
+        public float LastImpactJoules;
+        public int Breaches;
+        public int Ignitions;
+        public readonly HashSet<Cell> Ducts = new();
         public readonly HashSet<Cell> DirtyCells = new();
         public readonly HashSet<Cell> Openings = new();
         public readonly HashSet<Vector2i> OccupiedShafts = new();
@@ -281,6 +285,7 @@ public sealed partial class DeckSystem : EntitySystem
     {
         base.Update(frameTime);
         PollSave();
+        StepAutosave(frameTime);
         for (var i = _ships.Count - 1; i >= 0; i--)
         {
             var ship = _ships[i];
@@ -312,6 +317,9 @@ public sealed partial class DeckSystem : EntitySystem
             UpdateTransit(ship, frameTime);
         }
         UpdateExteriors(frameTime);
+        CheckRisers();
+        StepNavigation(frameTime);
+        StepObservers();
         StepStationRun();
     }
 

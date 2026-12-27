@@ -39,7 +39,7 @@ public sealed partial class DeckSystem
             CompleteLift(ship, trip);
         }
 
-        if (ship.Openings.Count == 0 && ship.Falls.Count == 0)
+        if (ship.Openings.Count == 0 && ship.Ducts.Count == 0 && ship.Falls.Count == 0)
             return;
 
         ship.Scan -= dt;
@@ -47,6 +47,20 @@ public sealed partial class DeckSystem
         {
             ship.Scan = .15f;
             ExchangeOpenings(ship);
+            foreach (var duct in ship.Ducts)
+            {
+                if (ship.Openings.Contains(duct)) continue;
+                var top = ship.Grids[duct.Level];
+                var bottom = ship.Grids[duct.Level-1];
+                if (!Clear(top, duct.At) || !Clear(bottom, duct.At) ||
+                    Air(top,duct.At,true) is not { Immutable: false } a ||
+                    Air(bottom,duct.At,true) is not { Immutable: false } b || ReferenceEquals(a,b)) continue;
+                _mixtures[0] = a;
+                _mixtures[1] = b;
+                ship.Exchanged = _atmos.ExchangeDeckAir(_mixtures, 2, ship.Exchanged);
+                Array.Clear(_mixtures,0,2);
+                ship.Ignitions += _atmos.ExposeDeckFire(top,bottom,duct.At);
+            }
             foreach (var cell in ship.Openings)
                 ScanOpening(ship, cell);
         }
@@ -152,6 +166,7 @@ public sealed partial class DeckSystem
             {
                 var above = ship.Grids[cell.Level];
                 var below = ship.Grids[cell.Level - 1];
+                ship.Ignitions += _atmos.ExposeDeckFire(above, below, cell.At);
                 var a = Air(above, cell.At);
                 var b = Air(below, cell.At);
                 if (a == null || b == null || ReferenceEquals(a,b) || a.Immutable && b.Immutable)

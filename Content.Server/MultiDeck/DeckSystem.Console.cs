@@ -26,10 +26,23 @@ public sealed partial class DeckCommand : IConsoleCommand
     public string Description => "Create and inspect a local multideck test shuttle.";
     public string Help => """
         pdeck demo MAP X Y
-        pdeck impact MAP X Y
-        pdeck bench MAP SHIPS TICKS
+        pdeck impact MAP X Y [hard]
+        pdeck peaks [LIMIT]
+        pdeck observe GRID COUNT TICKS
+        pdeck link LOWER_DEVICE UPPER_DEVICE
+        pdeck unlink LOWER_DEVICE UPPER_DEVICE
+        pdeck risers GRID
+        pdeck utilitydemo BASE
+        pdeck firetest BASE
+        pdeck duct UPPER X Y open|close
+        pdeck navigate NPC GRID X Y [stairs|lift]
+        pdeck courier BASE stairs|lift
+        pdeck bench MAP SHIPS TICKS [repeat]
+        pdeck stopbench
         pdeck save GRID SLOT
         pdeck savemap MAP SLOT
+        pdeck autosave MAP SECONDS
+        pdeck recover
         pdeck load SLOT MAP X Y
         pdeck board GRID [PLAYER]
         pdeck leave [PLAYER]
@@ -135,22 +148,48 @@ public sealed partial class DeckSystem
                 Flush(ship);
                 return $"Vents={count} open={open}";
             }
+            case "autosave" when args.Length == 3:
+                return Autosave(new MapId(Number(1)),Number(2));
+            case "recover" when args.Length == 1:
+                return Recover();
             case "savemap" when args.Length == 3:
                 return SaveStation(new MapId(Number(1)), args[2]);
             case "save" when args.Length == 3:
                 return SaveShip(Vessel(Find(1)), args[2]);
             case "load" when args.Length == 5:
                 return LoadShip(args[1], new MapId(Number(2)), new Vector2(Number(3), Number(4)));
-            case "bench" when args.Length == 4:
-                return StartStationRun(new MapId(Number(1)), Number(2), Number(3));
-            case "impact" when args.Length == 4:
-                return DemoImpact(new MapId(Number(1)), new Vector2(Number(2), Number(3)));
+            case "bench" when args.Length == 4 || args.Length == 5 && args[4] == "repeat":
+                return StartStationRun(new MapId(Number(1)), Number(2), Number(3), args.Length == 5);
+            case "stopbench":
+                _endurance = false;
+                _run = null;
+                return "Benchmark stopped";
+            case "observe" when args.Length == 4:
+                return Observe(Find(1), Number(2), Number(3));
+            case "link" or "unlink" when args.Length == 3:
+                return Connect(Find(1), Find(2), args[0] == "link");
+            case "risers" when args.Length == 2:
+                return DescribeRisers(Vessel(Find(1)));
+            case "firetest" when args.Length == 2:
+                return FireTest(Vessel(Find(1)));
+            case "utilitydemo" when args.Length == 2:
+                return DemoUtilities(Vessel(Find(1)));
+            case "duct" when args.Length == 5 && args[4] is "open" or "close":
+                return Duct(Find(1),new Vector2i(Number(2),Number(3)),args[4]=="open");
+            case "navigate" when args.Length == 5 || args.Length == 6 && args[5] is "stairs" or "lift":
+                return Navigate(Find(1),Find(2),new Vector2i(Number(3),Number(4)),args.ElementAtOrDefault(5));
+            case "courier" when args.Length == 3 && args[2] is "stairs" or "lift":
+                return Courier(Vessel(Find(1)),args[2]);
+            case "peaks" when args.Length is 1 or 2:
+                return Robust.Server.SlowTicks.Report(args.Length == 1 ? 12 : Number(1));
+            case "impact" when args.Length == 4 || args.Length == 5 && args[4] == "hard":
+                return DemoImpact(new MapId(Number(1)), new Vector2(Number(2), Number(3)), args.Length == 5);
             case "demo" when args.Length == 4:
                 return Demo(new MapId(Number(1)), new Vector2(Number(2), Number(3)));
             case "stats" when args.Length == 2:
             {
                 var ship = Vessel(Find(1));
-                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount} contacts={ship.Contacts} upperMass={ship.Upper.Mass}");
+                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount} contacts={ship.Contacts} upperMass={ship.Upper.Mass} impactJ={ship.LastImpactJoules:F0} breaches={ship.Breaches} ducts={ship.Ducts.Count} ignitions={ship.Ignitions}");
             }
             case "board" when args.Length is 2 or 3:
             {

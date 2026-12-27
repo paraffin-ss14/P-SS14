@@ -344,6 +344,30 @@ namespace Content.Server.NodeContainer.EntitySystems
             return allNodes;
         }
 
+        private readonly Dictionary<Node, HashSet<Node>> _risers = new();
+
+        internal void SetRiser(Node first, Node second, bool connected)
+        {
+            void UpdateEnd(Node a, Node b)
+            {
+                if (connected)
+                {
+                    if (!_risers.TryGetValue(a, out var links))
+                        _risers.Add(a, links = new HashSet<Node>());
+                    links.Add(b);
+                }
+                else if (_risers.TryGetValue(a, out var links))
+                {
+                    links.Remove(b);
+                    if (links.Count == 0) _risers.Remove(a);
+                }
+                if (!TerminatingOrDeleted(a.Owner) && !_toRemove.Contains(a))
+                    QueueReflood(a);
+            }
+            UpdateEnd(first, second);
+            UpdateEnd(second, first);
+        }
+
         private IEnumerable<Node> GetCompatibleNodes(Node node)
         {
             var xform = Transform(node.Owner);
@@ -351,6 +375,12 @@ namespace Content.Server.NodeContainer.EntitySystems
 
             if (!node.Connectable(EntityManager, xform))
                 yield break;
+
+            if (_risers.TryGetValue(node, out var links))
+                foreach (var other in links)
+                    if (other.NodeGroupID == node.NodeGroupID && !TerminatingOrDeleted(other.Owner) &&
+                        !_toRemove.Contains(other) && other.Connectable(EntityManager, Transform(other.Owner)))
+                        yield return other;
 
             foreach (var reachable in node.GetReachableNodes((node.Owner, xform), _nodeContainerQuery, _xformQuery, gridEnt, EntityManager))
             {

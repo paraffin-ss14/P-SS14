@@ -1,8 +1,8 @@
-# Space Station 14 с P-Робаст тулбокс V7
+# Space Station 14 с P-Робаст тулбокс V8
 
-Ветка `p-multideck` объединяет [базовый контент SS14](https://github.com/space-wizards/space-station-14/commit/18dc4e6fcb98a0a516689f82f49cdce027152806), модуль [MultiDeck](P-MultiDeck.ru.md) и серверный движок P-RobustToolbox. Ревизия движка фиксируется в подмодуле `RobustToolbox`. Серверные изменения V7 сохраняют версию клиентского движка 300.0.0.
+Ветка `p-multideck` объединяет [базовый контент SS14](https://github.com/space-wizards/space-station-14/commit/18dc4e6fcb98a0a516689f82f49cdce027152806), модуль [MultiDeck](P-MultiDeck.ru.md) и серверный движок P-RobustToolbox. Ревизия движка фиксируется в подмодуле `RobustToolbox`. Серверные изменения V8 сохраняют версию клиентского движка 300.0.0.
 
-**[Запуск готовой сборки](Tools/p_robust/Start.ru.md)** · **[Архитектура и ограничения Rust](RobustToolbox/docs/Physics3D-V7.ru.md)**
+**[Запуск готовой сборки](Tools/p_robust/Start.ru.md)** · **[Архитектура и ограничения Rust](RobustToolbox/docs/Physics3D-V8.ru.md)**
 
 ## Из исходников
 
@@ -19,6 +19,24 @@ P_DECK_RUST=on dotnet bin/Content.Server/Content.Server.dll --config-file "$PWD/
 ```
 
 Для готового дистрибутива используйте [инструкции из архива](Tools/p_robust/Start.ru.md). В Windows можно проверить распакованный доверенный архив командой `python Tools/p_robust/check_hub.py ПАПКА`. Для выбора расположения официального загрузчика укажите `--loader ПУТЬ_К_bin_x64`. Проверка выполняется без графики с локальным игроком, требует доступ к каталогу Space Wizards и свободный порт 12142. Игровая авторизация во внешней сети и регистрация в хабе в этот тест не входят.
+
+## Серверные испытания V8
+
+Все команды выполняются из каталога SS14-P на Windows x64. Используйте изолированный каталог данных. Сценарии запускают и останавливают собственные локальные процессы. Порт 12142 должен быть свободен для каждого очередного запуска.
+
+```powershell
+dotnet build Content.Server/Content.Server.csproj -c Release -p:RobustILLink=false -m:3
+Copy-Item RobustToolbox/Robust.Server/Physics3D/Native/target/release/p_deck_sections.dll bin/Content.Server/
+python Tools/p_robust/lab.py --mode verify --out checks
+python Tools/p_robust/lab.py --mode on --out checks
+python Tools/p_robust/lab.py --recovery --out checks
+python Tools/p_robust/check_hub.py C:/Games/P-SS14 --out checks --station-ticks 600 --pilots 3
+python Tools/p_robust/soak.py C:/Games/P-SS14 --out checks --minutes 120
+```
+
+Сначала соберите нативный модуль по [инструкции движка](RobustToolbox/docs/Physics3D-V8.ru.md). Замените `C:/Games/P-SS14` каталогом распакованного релиза. В режиме разработки `lab.py` проверяет мягкое и жёсткое касание, разъединение сетей, два способа перемещения NPC и перенос огня. Затем на Saltern запускаются игровые системы, шесть кораблей, 48 мышей и по очереди 100, 200 и 300 движущихся точек наблюдения. Данные для них сериализуются и сжимаются. Подтверждение выполняется внутри сервера. Для проверки реальных подключений используется штатный подписанный клиент, запускаемый через `check_hub.py`. Параметр `--pilots` задаёт общее число локальных клиентских процессов. Не превышайте лимит установленного сервера. При малом объёме доступной памяти сценарий останавливается.
+
+Режим `--recovery` останавливает собственный одноразовый сервер после завершённого снимка, добавляет повреждённый архив и временный файл только в тестовый каталог, перезапускает сервер и проверяет восстановление станции и межпалубных связей. Режим `soak.py` использует порт 12148 и записывает потребление памяти каждые 30 секунд. Для сводки передайте каталог конкретного запуска команде `python Tools/p_robust/profile.py КАТАЛОГ`. Длительная проверка сравнивает одинаковые интервалы на одних и тех же кораблях. Рост памяти процесса сам по себе не доказывает утечку.
 
 ## Сборка архива
 

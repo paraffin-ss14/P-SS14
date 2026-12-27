@@ -166,6 +166,9 @@ namespace Content.Server.NPC.Pathfinding
             }
             finally
             {
+                // Parallel.For has joined all readers. Retain capacity, never live
+                // polygons, permissions or costs from the preceding simulation tick.
+                _routeScratch.Clear();
                 ArrayPool<PathRequest>.Shared.Return(requests, clearArray: true);
                 ArrayPool<PathResult>.Shared.Return(results);
             }

@@ -10,7 +10,7 @@ namespace Content.Server.Atmos.EntitySystems
 
         private void ProcessCell(
             Entity<GridAtmosphereComponent, GasTileOverlayComponent, MapGridComponent, TransformComponent> ent,
-            TileAtmosphere tile, int fireCount)
+            TileAtmosphere tile, int fireCount, int offset)
         {
             var gridAtmosphere = ent.Comp1;
             // Can't process a tile without air
@@ -80,7 +80,7 @@ namespace Content.Server.Atmos.EntitySystems
 
                 if (shouldShareAir)
                 {
-                    var difference = Share(tile, enemyTile, adjacentTileLength);
+                    var difference = SharePreview(tile, enemyTile, adjacentTileLength, _rows[offset + i]);
 
                     // Monstermos already handles this, so let's not handle it ourselves.
                     if (!MonstermosEqualization)
@@ -213,6 +213,9 @@ namespace Content.Server.Atmos.EntitySystems
         /// Note that the timestep is actually a cyclestep, so running the cycles faster leads to a faster equalization.
         /// Hilarious, I know.</para>
         public float Share(TileAtmosphere tileReceiver, TileAtmosphere tileSharer, int atmosAdjacentTurfs)
+            => SharePreview(tileReceiver, tileSharer, atmosAdjacentTurfs, -1);
+
+        private float SharePreview(TileAtmosphere tileReceiver, TileAtmosphere tileSharer, int atmosAdjacentTurfs, int row)
         {
             // TODO ATMOS: Method needs to timestep over deltaTime instead of per cycle
             // TODO ATMOS: Method needs to account for adjacent turfs in the situation where air is moving from receiver to sharer.
@@ -234,6 +237,9 @@ namespace Content.Server.Atmos.EntitySystems
 
             var n = Atmospherics.TotalNumberOfGases;
             var (movedMoles, absMovedMoles, heatCapacityToSharer, heatCapacitySharerToThis) =
+                _window.TryCommit(row, receiver.Moles.AsSpan(0,n), sharer.Moles.AsSpan(0,n), atmosAdjacentTurfs + 1,
+                    receiver.Immutable, sharer.Immutable, absTemperatureDelta > Atmospherics.MinimumTemperatureDeltaToConsider,
+                    out var preview) ? preview :
                 Robust.Server.ServerBatch.ShareGas(receiver.Moles.AsSpan(0, n), sharer.Moles.AsSpan(0, n),
                     GasMolarHeatCapacities, atmosAdjacentTurfs + 1, Atmospherics.GasMinMoles,
                     receiver.Immutable, sharer.Immutable,

@@ -34,8 +34,9 @@ public sealed partial class DeckSystem
     }
 
     private StationRun? _run;
+    private bool _endurance;
 
-    private string StartStationRun(MapId map, int vessels, int ticks)
+    private string StartStationRun(MapId map, int vessels, int ticks, bool repeat = false)
     {
         if (_run != null || vessels is < 1 or > 12 || ticks is < 120 or > 3600 ||
             !_map.TryGetMap(map, out _) || _map.IsPaused(map) || !Enabled)
@@ -58,6 +59,7 @@ public sealed partial class DeckSystem
             }
             RunCommand(["vents", GetNetEntity(ship.Grids[1]).ToString(), "open"]);
         }
+        _endurance = repeat;
         _run = new StationRun(ships, ticks);
         return $"Station benchmark ships={vessels} mice={vessels * 8} ticks={ticks} warmup=90";
     }
@@ -122,6 +124,7 @@ public sealed partial class DeckSystem
             return;
         _run = null;
         var count = run.Intervals.Length;
+        if (_endurance) _run = new StationRun(run.Ships, count);
         var bytes = GC.GetTotalAllocatedBytes(false) - run.Allocated;
         Array.Sort(run.Intervals);
         var power = EntityQueryEnumerator<ApcPowerReceiverComponent>();

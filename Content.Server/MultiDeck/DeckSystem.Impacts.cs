@@ -1,4 +1,7 @@
 using System.Numerics;
+using Content.Shared.Damage;
+using Content.Shared.MultiDeck;
+using Content.Shared.Wall;
 using Robust.Server.Physics3D;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -68,6 +71,13 @@ public sealed partial class DeckSystem
                 if (approach <= .0001f || !float.IsFinite(inverse) || inverse <= 0)
                     continue;
                 var impulse = hit.Normal * (1.05f * approach / inverse);
+                var energy = .5f * approach * approach / inverse;
+                a.Ship.LastImpactJoules = b.Ship.LastImpactJoules = energy;
+                if (approach > 6 && float.IsFinite(energy) && energy > 50000)
+                {
+                    DamageUpper(a, hit, -1, energy * .5f);
+                    DamageUpper(b, hit, 1, energy * .5f);
+                }
                 Apply(a, -impulse, hit.Point);
                 Apply(b, impulse, hit.Point);
                 _deckContacts++;
@@ -76,6 +86,29 @@ public sealed partial class DeckSystem
             }
         }
         _exteriors.Clear();
+    }
+
+    private void DamageUpper(Exterior hull, UpperHull.Hit hit, int sign, float joules)
+    {
+        if (hit.Level <= 0 || hit.Level >= hull.Ship.Grids.Count) return;
+        var grid = hull.Ship.Grids[hit.Level];
+        // Move the point back from the swept contact time to the current grid pose.
+        var point = hit.Point - UpperHull.VelocityAt(hull.Motion, hit.Point) * hit.Time;
+        var local = Vector2.Transform(point + hit.Normal * (sign * .18f),
+            _transform.GetInvWorldMatrix(Transform(hull.Ship.Root)));
+        var at = CellAt(local);
+        if (!Solid(grid, at) || Anchored<DeckAccessComponent>(grid,at) != null ||
+            Anchored<DeckHatchComponent>(grid,at) != null) return;
+        if (Anchored<WallComponent>(grid,at) is { } wall)
+        {
+            var damage = new DamageSpecifier();
+            damage.DamageDict["Blunt"] = (int)Math.Clamp(joules / 1000, 1, 400);
+            _damage.TryChangeDamage(wall, damage);
+            return;
+        }
+        // One exposed tile per contact, no radial cascade through lower decks.
+        _map.SetTile(grid, Comp<MapGridComponent>(grid), at, Tile.Empty);
+        hull.Ship.Breaches++;
     }
 
     private void Apply(Exterior hull, Vector2 impulse, Vector2 point)
@@ -87,7 +120,7 @@ public sealed partial class DeckSystem
     }
 
     // Each base is nine tiles across. Only the two upper overhangs can meet.
-    private string DemoImpact(MapId map, Vector2 origin)
+    private string DemoImpact(MapId map, Vector2 origin, bool hard)
     {
         if (!_map.TryGetMap(map, out _) || map == MapId.Nullspace ||
             _lookup.GetEntitiesInRange(new MapCoordinates(origin + new Vector2(9,0), map), 22).Count != 0)
@@ -105,7 +138,7 @@ public sealed partial class DeckSystem
             Flush(ship);
             var body = Comp<PhysicsComponent>(ship.Root);
             _physics.SetBodyType(ship.Root, BodyType.Dynamic, body: body);
-            _physics.SetLinearVelocity(ship.Root, new Vector2(direction * 2, 0), body: body);
+            _physics.SetLinearVelocity(ship.Root, new Vector2(direction * (hard ? 9 : 2), 0), body: body);
         }
         Launch(left, 1);
         Launch(right, -1);
