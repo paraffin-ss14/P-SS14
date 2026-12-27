@@ -96,7 +96,7 @@ public sealed partial class DeckSystem
             case "stats" when args.Length == 2:
             {
                 var ship = Vessel(Find(1));
-                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.World.Mass(ship.Root):F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2}");
+                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount}");
             }
             case "board" when args.Length is 2 or 3:
             {

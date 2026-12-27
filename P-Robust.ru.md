@@ -1,6 +1,35 @@
-# Space Station 14 с P-Робаст тулбокс V4
+# Space Station 14 с P-Робаст тулбокс V5
 
-[Базовая SS14](https://github.com/space-wizards/space-station-14/commit/18dc4e6fcb98a0a516689f82f49cdce027152806) использует подмодуль [P-RobustToolbox 3768e8a5](https://github.com/paraffin-ss14/P-RobustToolbox/commit/3768e8a54351706c05981b4482809a3800ce9c9d). Ветка `p-robust-v4` фиксирует эту версию в Git. Исходники игрового контента и карты остались штатными.
+Ветка `p-multideck` объединяет [базовый контент SS14](https://github.com/space-wizards/space-station-14/commit/18dc4e6fcb98a0a516689f82f49cdce027152806), модуль [MultiDeck](P-MultiDeck.ru.md) и серверный движок P-RobustToolbox. Ревизия движка фиксируется в подмодуле `RobustToolbox`. Серверные изменения V5 сохраняют версию клиентского движка 300.0.0.
+
+**[Запуск готовой сборки](Tools/p_robust/Start.ru.md)** · **[Архитектура и ограничения Rust](RobustToolbox/docs/Physics3D-V5.ru.md)**
+
+## Из исходников
+
+Для Windows и Linux x64 с glibc нужен .NET SDK 10. Для нативной части нужны Python 3 и Cargo со стабильным Rust версии от 1.88. Из корня SS14-P с уже полученными подмодулями выполните
+
+```sh
+python Tools/p_robust/build.py
+```
+
+Команда запускает тесты Rust, собирает библиотеку и сервер и устанавливает библиотеку в `bin/Content.Server`. Для сборки только на C# используйте команду в конце документа и задайте `P_DECK_RUST=off`. Для запуска нативной версии из терминала Linux выполните
+
+```sh
+P_DECK_RUST=on dotnet bin/Content.Server/Content.Server.dll --config-file "$PWD/p-robust.local.toml"
+```
+
+Для готового дистрибутива используйте [инструкции из архива](Tools/p_robust/Start.ru.md). В Windows можно проверить распакованный доверенный архив командой `python Tools/p_robust/check_hub.py ПАПКА`. Для выбора расположения официального загрузчика укажите `--loader ПУТЬ_К_bin_x64`. Проверка выполняется без графики с локальным игроком, требует доступ к каталогу Space Wizards и свободный порт 12142. Игровая авторизация во внешней сети и регистрация в хабе в этот тест не входят.
+
+## Сборка архива
+
+В отдельной сборочной копии рабочего дерева подготовьте штатный архив SS14 Hybrid ACZ. Упаковщик очищает `bin` при сборке, поэтому не запускайте его в каталоге со своими рабочими данными. Для сборки Linux на Linux замените оба вхождения `win-x64` на `linux-x64`.
+
+```sh
+dotnet run --project Content.Packaging -c Release -- server --hybrid-acz --platform win-x64 --no-wipe-release
+python Tools/p_robust/build.py --platform win-x64 --package release/SS14.Server_win-x64.zip
+```
+
+Вторая команда проверяет целевую платформу, зависимость YamlDotNet и состав клиентских сборок, добавляет в серверный архив нативную библиотеку, профиль localhost, стартовый скрипт и уведомления о лицензиях. Путь вывода задаётся через `--output`, уже существующий файл не заменяется. Для готовой нативной библиотеки целевой платформы предусмотрен параметр `--library`.
 
 ## Локальный запуск на Windows
 

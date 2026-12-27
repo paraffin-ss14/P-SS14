@@ -13,6 +13,7 @@ goto run
 git submodule update --init --recursive || goto failed
 dotnet build Content.Server\Content.Server.csproj -c Release -m:3 -p:RobustILLink=false || goto failed
 :run
+if not defined P_DECK_RUST if exist "bin\Content.Server\p_deck_sections.dll" set "P_DECK_RUST=on"
 dotnet "bin\Content.Server\Content.Server.dll" --config-file "%CD%\p-robust.local.toml" %*
 if errorlevel 1 goto failed
 popd

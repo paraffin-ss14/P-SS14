@@ -19,7 +19,7 @@ namespace Content.Server.MultiDeck;
 
 /// <summary>
 /// SS14 owns navigation, thrust and docking of the original grid. Each extra grid is an
-/// isolated 2D view of a deck. One compound collider in the vessel's local frame serves
+/// isolated 2D view of a deck. Fixed regions in the vessel's local frame serve
 /// all levels, including while the exterior grid rotates, docks or changes maps.
 /// </summary>
 public sealed partial class DeckSystem : EntitySystem
@@ -40,10 +40,10 @@ public sealed partial class DeckSystem : EntitySystem
     private readonly Dictionary<EntityUid, Ship> _byGrid = new();
     private readonly List<Ship> _ships = new();
     private readonly record struct Cell(int Level, Vector2i At);
-    private sealed class Ship(EntityUid root, DeckLayout layout, PhysicsWorld3D world)
+    private sealed class Ship(EntityUid root, PhysicsWorld3D.DeckTerrain layout, PhysicsWorld3D world)
     {
         public readonly EntityUid Root = root;
-        public readonly DeckLayout Layout = layout;
+        public readonly PhysicsWorld3D.DeckTerrain Layout = layout;
         public readonly PhysicsWorld3D World = world;
         public readonly List<EntityUid> Grids = [root];
         public readonly HashSet<Cell> DirtyCells = new();
@@ -121,20 +121,19 @@ public sealed partial class DeckSystem : EntitySystem
             !TryComp<MapGridComponent>(root, out var grid))
             throw new InvalidOperationException("Expected a shuttle grid and physics3d.enabled=true.");
 
-        var layout = new DeckLayout(Array.Empty<DeckCell>());
-        foreach (var tile in _map.GetAllTiles(root, grid))
-        {
-            var at = tile.GridIndices;
-            layout.Set(new DeckCell(at.X, at.Y, 0, ReadCell(root, at)));
-        }
-        if (layout.Count == 0)
-            throw new InvalidOperationException("Cannot register an empty grid.");
-
         var world = new PhysicsWorld3D(-Vector3.UnitZ * Gravity);
+        PhysicsWorld3D.DeckTerrain layout;
         try
         {
-            world.Add(root, new BodySpec3D(Shape3D.Hull, default, Fixed: true, GravityScale: 0),
-                new Motion3D(Vector3.Zero, Quaternion.Identity), layout);
+            layout = world.CreateDeckTerrain(root);
+            foreach (var tile in _map.GetAllTiles(root, grid))
+            {
+                var at = tile.GridIndices;
+                layout.Set(new DeckCell(at.X, at.Y, 0, ReadCell(root, at)));
+            }
+            if (layout.Count == 0)
+                throw new InvalidOperationException("Cannot register an empty grid.");
+            layout.Flush();
         }
         catch
         {
@@ -252,7 +251,7 @@ public sealed partial class DeckSystem : EntitySystem
         ship.DirtyCells.Clear();
         if (changed && ship.Layout.Count > 0)
         {
-            ship.World.RebuildHull(ship.Root, ship.Layout);
+            ship.Layout.Flush();
             ship.Rebuilds++;
         }
     }
