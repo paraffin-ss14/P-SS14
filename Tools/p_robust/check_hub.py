@@ -17,10 +17,12 @@ from pathlib import Path
 if not __debug__:
     raise RuntimeError("Run these assertions without python -O.")
 parser = argparse.ArgumentParser(
-    description="Test a trusted, unpacked Windows V6 server with the official SS14.Loader over localhost."
+    description="Test a trusted, unpacked Windows V7 server with the official SS14.Loader over localhost."
 )
 parser.add_argument("server", type=Path)
 parser.add_argument("--out", type=Path)
+parser.add_argument("--station-ticks", type=int, default=0,
+                    help="Run the mixed Saltern test for 120 to 3600 ticks in a fresh local round.")
 parser.add_argument(
     "--loader",
     type=Path,
@@ -32,6 +34,8 @@ parser.add_argument(
     ),
 )
 args = parser.parse_args()
+if args.station_ticks and not 120 <= args.station_ticks <= 3600:
+    parser.error("--station-ticks must be zero or between 120 and 3600")
 test = args.server.resolve()
 out = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="p-ss14-check-"))
 out.mkdir(parents=True, exist_ok=True)
@@ -148,7 +152,7 @@ def status():
         {k: v for k, v in data.items() if k in ("name", "map", "preset", "players", "round_id", "run_level")},
     )
     req.close()
-    assert data.get("name") == "SS14 - P-RobustToolbox V6"
+    assert data.get("name") == "SS14 - P-RobustToolbox V7"
     assert data["map"] == "Saltern" and data["run_level"] == 1 and data["preset"] == "Sandbox", data
     return data
 
@@ -416,8 +420,8 @@ try:
     time.sleep(2.0)
     saved = stats()
     assert saved[1] == "3" and saved[5] == "8"
-    cmd("save " + root + " ship6", r"Saved ship6 levels=3", 60)
-    cmd("save " + root + " ship6", "Slot exists")
+    cmd("save " + root + " ship7", r"Saved ship7 levels=3", 60)
+    cmd("save " + root + " ship7", "Slot exists")
     cmd("save " + root + " ../invalid", "Use a slot name")
     send("physics3d ship " + mid + " 3600 3600 0 48 8 2")
     hull = wait(r"Created (\d+)\.")[1]
@@ -426,6 +430,21 @@ try:
     send("physics3d stats")
     wait(r"rust=True sections=[1-9]\d* splits=[1-9]\d* .*airBatches=[1-9]\d*")
     report("PASS: 64 routes, air batches, ship save, two detached fragments")
+    impact = cmd("impact " + mid + " 4500 4500", r"Impact test left=(\d+) right=(\d+)", 30)
+    time.sleep(2.5)
+    for vessel in impact.groups():
+        cmd("stats " + vessel, r"contacts=[1-9]\d* upperMass=[1-9]")
+    send("physics3d stats")
+    wait(r"rust=True .*gasShares=[1-9]\d* paths=[1-9]\d*")
+    report("PASS: upper deck collision, native gas exchange and A*")
+    if args.station_ticks:
+        ticks = args.station_ticks
+        cmd(f"bench {mid} 6 {ticks}", "Station benchmark ships=6 mice=48", 40)
+        result = wait(r"Station result ticks=(\d+) .*activeNPC=(\d+) powered=(\d+) activeAir=(\d+) "
+                      r"reactions=(\d+) gasShares=(\d+) paths=(\d+)", 90 + ticks / 15)
+        assert int(result[1]) == ticks and all(int(v) > 0 for v in result.groups()[1:])
+        assert status()["players"] == 1 and client.poll() is None
+        report("PASS: mixed live station workload with connected client")
     send("restartroundnow")
     wait("Restarting round!", 20)
     wait("Starting round!", 80)
@@ -436,12 +455,12 @@ try:
     data2 = status()
     assert data2["round_id"] > data["round_id"]
     report("PASS: next round, clean 3D world")
-    root = cmd("load ship6 " + new_map + " 2600 2600", r"Loaded ship6 base=(\d+) levels=3", 60)[1]
+    root = cmd("load ship7 " + new_map + " 2600 2600", r"Loaded ship7 base=(\d+) levels=3", 60)[1]
     time.sleep(2.5)
     loaded = stats()
     assert loaded.groups()[:3] == saved.groups()[:3] and loaded[5] == saved[5]
     assert float(loaded[9]) > 0 and float(loaded[11]) > 50
-    cmd("load ship6 " + new_map + " 2600 2600", "destination is obstructed", 60)
+    cmd("load ship7 " + new_map + " 2600 2600", "destination is obstructed", 60)
     assert client.poll() is None and status()["players"] == 1
     report("PASS: three decks, openings, gas, tiles and mass restored after round change")
 finally:
@@ -478,4 +497,4 @@ assert any("ENABLING sandboxing" in l for l in lines)
 assert any("Runlevel changed to: InGame" in l for l in lines)
 for assembly in ("Content.Shared.Database", "Content.Shared", "Content.Client"):
     assert any(assembly + ": Verified IL" in l for l in lines)
-report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V6 server with Rust")
+report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V7 server with Rust")

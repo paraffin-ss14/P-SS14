@@ -75,9 +75,15 @@ public sealed partial class PathfindingSystem
             }
         }
 
+        _pendingNav.Remove(uid);
         component.DirtyChunks.Clear();
         component.Chunks.Clear();
     }
+
+    private readonly HashSet<EntityUid> _pendingNav = new();
+    private readonly List<EntityUid> _workGrids = new();
+    public int PendingNavGrids => _pendingNav.Count;
+    public long IdleNavFrames { get; private set; }
 
     private void UpdateGrid(ParallelOptions options)
     {
@@ -92,10 +98,21 @@ public sealed partial class PathfindingSystem
 
         // We defer chunk updates because rebuilding a navmesh is hella costly
         // Still run even when paused.
-        var query = AllEntityQuery<GridPathfindingComponent>();
-
-        while (query.MoveNext(out var uid, out var comp))
+        // Unchanged regions sleep until a tile, fixture, portal or grid event invalidates them.
+        if (_pendingNav.Count == 0)
         {
+            IdleNavFrames++;
+            return;
+        }
+        _workGrids.Clear();
+        _workGrids.AddRange(_pendingNav);
+        foreach (var uid in _workGrids)
+        {
+            if (!TryComp<GridPathfindingComponent>(uid, out var comp) || comp.DirtyChunks.Count == 0)
+            {
+                _pendingNav.Remove(uid);
+                continue;
+            }
             var pathfinding = new Entity<GridPathfindingComponent>(uid, comp);
             // TODO: Dump all this shit and just do it live it's probably fast enough.
             if (comp.DirtyChunks.Count == 0 ||
@@ -187,6 +204,7 @@ public sealed partial class PathfindingSystem
             }
 
             comp.DirtyChunks.Clear();
+            _pendingNav.Remove(uid);
         }
     }
 
@@ -321,6 +339,7 @@ public sealed partial class PathfindingSystem
         if (comp.NextUpdate < currentTime && !MetaData(gridUid).EntityPaused)
             comp.NextUpdate = currentTime + UpdateCooldown;
 
+        _pendingNav.Add(gridUid);
         var chunks = comp.DirtyChunks;
         // TODO: Change these args around.
         chunks.Add(GetOrigin(coordinates, gridUid));
@@ -339,10 +358,11 @@ public sealed partial class PathfindingSystem
         if (comp.NextUpdate < currentTime)
             comp.NextUpdate = currentTime + UpdateCooldown;
 
+        _pendingNav.Add(gridUid);
         var chunks = comp.DirtyChunks;
 
         // This assumes you never have bounds equal to or larger than 2 * ChunkSize.
-        var corners = new Vector2[] { aabb.BottomLeft, aabb.TopRight, aabb.BottomRight, aabb.TopLeft };
+        ReadOnlySpan<Vector2> corners = [aabb.BottomLeft, aabb.TopRight, aabb.BottomRight, aabb.TopLeft];
         foreach (var corner in corners)
         {
             var sampledPoint = new Vector2i(

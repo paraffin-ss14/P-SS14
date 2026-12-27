@@ -30,6 +30,7 @@ namespace Content.Server.Atmos.EntitySystems
 
         private int _currentRunAtmosphereIndex;
         private bool _simulationPaused;
+        internal long SleepingGridSteps { get; private set; }
 
         private TileAtmosphere GetOrNewTile(EntityUid owner, GridAtmosphereComponent atmosphere, Vector2i index, bool invalidateNew = true)
         {
@@ -694,6 +695,21 @@ namespace Content.Server.Atmos.EntitySystems
 
             // We subtract it so it takes lost time into account.
             atmosphere.Timer -= AtmosTime;
+
+            // Only sleep at a clean cycle boundary. A tile edit, pressure job,
+            // fire, device or pipenet automatically makes this grid runnable.
+            if (atmosphere.State == AtmosphereProcessingState.Revalidate && !atmosphere.ProcessingPaused &&
+                atmosphere.InvalidatedCoords.Count == 0 && atmosphere.ActiveTiles.Count == 0 &&
+                atmosphere.PossiblyDisconnectedTiles.Count == 0 && atmosphere.ExcitedGroups.Count == 0 &&
+                atmosphere.PipeNets.Count == 0 && atmosphere.AtmosDevices.Count == 0 &&
+                atmosphere.HighPressureDelta.Count == 0 && atmosphere.HotspotTiles.Count == 0 &&
+                atmosphere.SuperconductivityTiles.Count == 0 && atmosphere.DeltaPressureEntities.Count == 0 &&
+                atmosphere.DeltaPressureDamageResults.IsEmpty)
+            {
+                SleepingGridSteps++;
+                return AtmosphereProcessingCompletionState.Continue;
+            }
+
 
             switch (atmosphere.State)
             {

@@ -1,8 +1,8 @@
-# Space Station 14 с P-Робаст тулбокс V6
+# Space Station 14 с P-Робаст тулбокс V7
 
-Ветка `p-multideck` объединяет [базовый контент SS14](https://github.com/space-wizards/space-station-14/commit/18dc4e6fcb98a0a516689f82f49cdce027152806), модуль [MultiDeck](P-MultiDeck.ru.md) и серверный движок P-RobustToolbox. Ревизия движка фиксируется в подмодуле `RobustToolbox`. Серверные изменения V6 сохраняют версию клиентского движка 300.0.0.
+Ветка `p-multideck` объединяет [базовый контент SS14](https://github.com/space-wizards/space-station-14/commit/18dc4e6fcb98a0a516689f82f49cdce027152806), модуль [MultiDeck](P-MultiDeck.ru.md) и серверный движок P-RobustToolbox. Ревизия движка фиксируется в подмодуле `RobustToolbox`. Серверные изменения V7 сохраняют версию клиентского движка 300.0.0.
 
-**[Запуск готовой сборки](Tools/p_robust/Start.ru.md)** · **[Архитектура и ограничения Rust](RobustToolbox/docs/Physics3D-V6.ru.md)**
+**[Запуск готовой сборки](Tools/p_robust/Start.ru.md)** · **[Архитектура и ограничения Rust](RobustToolbox/docs/Physics3D-V7.ru.md)**
 
 ## Из исходников
 

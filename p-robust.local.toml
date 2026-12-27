@@ -1,4 +1,4 @@
-# Local SS14 instance running P-RobustToolbox V6.
+# Local SS14 instance running P-RobustToolbox V7.
 # Keep the game and HTTP status endpoints on the same loopback port.
 [net]
 bindto = "127.0.0.1"
@@ -17,7 +17,7 @@ fork_id = "p-robust-ss14"
 advertise = false
 
 [game]
-hostname = "SS14 - P-RobustToolbox V6"
+hostname = "SS14 - P-RobustToolbox V7"
 map = "Saltern"
 map_rotation = false
 # With the lobby disabled, SS14 starts a local Sandbox round.

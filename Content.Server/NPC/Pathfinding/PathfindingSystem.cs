@@ -125,11 +125,13 @@ namespace Content.Server.NPC.Pathfinding
                 lock (_pathRequests)
                     _pathRequests.CopyTo(0, requests, 0, amount);
 
+                var graph = PrepareRoutes(requests, amount);
+
                 void Process(int i)
                 {
-                    results[i] = _stopwatch.Elapsed >= PathTime ? PathResult.Continuing : requests[i] switch
+                    results[i] = i > 0 && _stopwatch.Elapsed >= PathTime ? PathResult.Continuing : requests[i] switch
                     {
-                        AStarPathRequest astar => UpdateAStarPath(astar),
+                        AStarPathRequest astar => RouteOrContinue(astar, graph),
                         BFSPathRequest bfs => UpdateBFSPath(_random, bfs),
                         _ => throw new NotImplementedException()
                     };

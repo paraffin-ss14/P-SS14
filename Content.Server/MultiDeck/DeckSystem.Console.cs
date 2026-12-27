@@ -26,7 +26,10 @@ public sealed partial class DeckCommand : IConsoleCommand
     public string Description => "Create and inspect a local multideck test shuttle.";
     public string Help => """
         pdeck demo MAP X Y
+        pdeck impact MAP X Y
+        pdeck bench MAP SHIPS TICKS
         pdeck save GRID SLOT
+        pdeck savemap MAP SLOT
         pdeck load SLOT MAP X Y
         pdeck board GRID [PLAYER]
         pdeck leave [PLAYER]
@@ -132,16 +135,22 @@ public sealed partial class DeckSystem
                 Flush(ship);
                 return $"Vents={count} open={open}";
             }
+            case "savemap" when args.Length == 3:
+                return SaveStation(new MapId(Number(1)), args[2]);
             case "save" when args.Length == 3:
                 return SaveShip(Vessel(Find(1)), args[2]);
             case "load" when args.Length == 5:
                 return LoadShip(args[1], new MapId(Number(2)), new Vector2(Number(3), Number(4)));
+            case "bench" when args.Length == 4:
+                return StartStationRun(new MapId(Number(1)), Number(2), Number(3));
+            case "impact" when args.Length == 4:
+                return DemoImpact(new MapId(Number(1)), new Vector2(Number(2), Number(3)));
             case "demo" when args.Length == 4:
                 return Demo(new MapId(Number(1)), new Vector2(Number(2), Number(3)));
             case "stats" when args.Length == 2:
             {
                 var ship = Vessel(Find(1));
-                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount}");
+                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount} contacts={ship.Contacts} upperMass={ship.Upper.Mass}");
             }
             case "board" when args.Length is 2 or 3:
             {

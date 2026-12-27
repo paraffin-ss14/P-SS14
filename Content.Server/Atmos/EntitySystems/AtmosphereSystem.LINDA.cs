@@ -232,38 +232,12 @@ namespace Content.Server.Atmos.EntitySystems
                 oldSharerHeatCapacity = GetHeatCapacity(sharer);
             }
 
-            var heatCapacityToSharer = 0f;
-            var heatCapacitySharerToThis = 0f;
-            var movedMoles = 0f;
-            var absMovedMoles = 0f;
-
-            for (var i = 0; i < Atmospherics.TotalNumberOfGases; i++)
-            {
-                var thisValue = receiver.Moles[i];
-                var sharerValue = sharer.Moles[i];
-                var delta = (thisValue - sharerValue) / (atmosAdjacentTurfs + 1);
-                if (!(MathF.Abs(delta) >= Atmospherics.GasMinMoles))
-                    continue;
-                if (absTemperatureDelta > Atmospherics.MinimumTemperatureDeltaToConsider)
-                {
-                    var gasHeatCapacity = delta * GasMolarHeatCapacities[i];
-                    if (delta > 0)
-                    {
-                        heatCapacityToSharer += gasHeatCapacity;
-                    }
-                    else
-                    {
-                        heatCapacitySharerToThis -= gasHeatCapacity;
-                    }
-                }
-
-                if (!receiver.Immutable)
-                    receiver.Moles[i] -= delta;
-                if (!sharer.Immutable)
-                    sharer.Moles[i] += delta;
-                movedMoles += delta;
-                absMovedMoles += MathF.Abs(delta);
-            }
+            var n = Atmospherics.TotalNumberOfGases;
+            var (movedMoles, absMovedMoles, heatCapacityToSharer, heatCapacitySharerToThis) =
+                Robust.Server.ServerBatch.ShareGas(receiver.Moles.AsSpan(0, n), sharer.Moles.AsSpan(0, n),
+                    GasMolarHeatCapacities, atmosAdjacentTurfs + 1, Atmospherics.GasMinMoles,
+                    receiver.Immutable, sharer.Immutable,
+                    absTemperatureDelta > Atmospherics.MinimumTemperatureDeltaToConsider);
 
             tileReceiver.LastShare = absMovedMoles;
 

@@ -46,6 +46,8 @@ public sealed partial class DeckSystem : EntitySystem
         public readonly PhysicsWorld3D.DeckTerrain Layout = layout;
         public readonly PhysicsWorld3D World = world;
         public readonly List<EntityUid> Grids = [root];
+        public readonly UpperHull Upper = new();
+        public long Contacts;
         public readonly HashSet<Cell> DirtyCells = new();
         public readonly HashSet<Cell> Openings = new();
         public readonly HashSet<Vector2i> OccupiedShafts = new();
@@ -253,6 +255,7 @@ public sealed partial class DeckSystem : EntitySystem
         if (changed && ship.Layout.Count > 0)
         {
             ship.Layout.Flush();
+            ship.Upper.Rebuild(ship.Layout);
             ship.Rebuilds++;
         }
     }
@@ -277,10 +280,19 @@ public sealed partial class DeckSystem : EntitySystem
     public override void Update(float frameTime)
     {
         base.Update(frameTime);
+        PollSave();
         for (var i = _ships.Count - 1; i >= 0; i--)
         {
             var ship = _ships[i];
-            if (ship.Grids.Any(g => TerminatingOrDeleted(g)))
+            var deleted = false;
+            foreach (var grid in ship.Grids)
+            {
+                if (!TerminatingOrDeleted(grid))
+                    continue;
+                deleted = true;
+                break;
+            }
+            if (deleted)
             {
                 Release(ship);
                 continue;
@@ -299,10 +311,13 @@ public sealed partial class DeckSystem : EntitySystem
                 PrimeCabins(ship);
             UpdateTransit(ship, frameTime);
         }
+        UpdateExteriors(frameTime);
+        StepStationRun();
     }
 
     public override void Shutdown()
     {
+        PollSave(drain: true);
         foreach (var ship in _ships)
             ship.World.Dispose();
         _ships.Clear();
