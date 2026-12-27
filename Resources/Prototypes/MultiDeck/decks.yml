@@ -1,0 +1,167 @@
+- type: entity
+  id: PDeckStairs
+  parent: BaseFloorDecoration
+  name: межпалубная лестница вверх
+  description: Установите на палубе и нажмите пустой рукой. Первое нажатие разворачивает площадку, второе поднимает вас. На новой площадке может быть вакуум.
+  components:
+  - type: InteractionOutline
+  - type: Sprite
+    drawdepth: FloorObjects
+    sprite: Structures/stairs.rsi
+    state: stairs_steel
+  - type: DeckAccess
+  - type: Construction
+    graph: PDeckStairs
+    node: built
+
+- type: construction
+  parent: BaseStructureFullTile
+  id: PDeckStairs
+  graph: PDeckStairs
+  targetNode: built
+
+- type: constructionGraph
+  id: PDeckStairs
+  start: start
+  graph:
+  - node: start
+    edges:
+    - to: built
+      completed:
+      - !type:SnapToGrid
+        southRotation: true
+      steps:
+      - material: Steel
+        amount: 6
+        doAfter: 2
+  - node: built
+    entity: PDeckStairs
+    edges:
+    - to: start
+      completed:
+      - !type:DeleteEntity {}
+      steps:
+      - tool: Welding
+        doAfter: 2
+
+- type: entity
+  id: PDeckStairsDown
+  parent: BaseFloorDecoration
+  name: межпалубная лестница вниз
+  description: Нажмите пустой рукой, чтобы спуститься.
+  components:
+  - type: InteractionOutline
+  - type: Sprite
+    drawdepth: FloorObjects
+    sprite: Structures/stairs.rsi
+    state: stairs_dark
+  - type: DeckAccess
+    down: true
+
+- type: entity
+  id: PDeckLift
+  parent: BaseFloorDecoration
+  name: грузовой лифт вверх
+  description: Перевозит пассажира и груз с платформы. Время в пути 1,5 секунды. Перед первым подъёмом проверьте скафандр.
+  components:
+  - type: InteractionOutline
+  - type: Sprite
+    drawdepth: FloorObjects
+    sprite: Structures/Machines/station_teleporter.rsi
+    state: base
+  - type: DeckAccess
+    lift: true
+  - type: Construction
+    graph: PDeckLift
+    node: built
+
+- type: construction
+  parent: BaseStructureFullTile
+  id: PDeckLift
+  graph: PDeckLift
+  targetNode: built
+
+- type: constructionGraph
+  id: PDeckLift
+  start: start
+  graph:
+  - node: start
+    edges:
+    - to: built
+      completed:
+      - !type:SnapToGrid
+        southRotation: true
+      steps:
+      - material: Steel
+        amount: 10
+        doAfter: 2
+  - node: built
+    entity: PDeckLift
+    edges:
+    - to: start
+      completed:
+      - !type:DeleteEntity {}
+      steps:
+      - tool: Welding
+        doAfter: 2
+
+- type: entity
+  id: PDeckLiftDown
+  parent: BaseFloorDecoration
+  name: грузовой лифт вниз
+  description: Нажмите пустой рукой и оставайтесь у платформы до прибытия.
+  components:
+  - type: InteractionOutline
+  - type: Sprite
+    drawdepth: FloorObjects
+    sprite: Structures/Machines/station_teleporter.rsi
+    state: base
+  - type: DeckAccess
+    lift: true
+    down: true
+
+- type: entity
+  id: PDeckHatch
+  parent: BaseFloorDecoration
+  name: межпалубный люк
+  description: Нажмите пустой рукой. Через открытый люк проходит воздух, предметы и люди могут упасть. Открытый люк подсвечен красным.
+  components:
+  - type: InteractionOutline
+  - type: Sprite
+    drawdepth: FloorObjects
+    sprite: Objects/Specific/Janitorial/drain.rsi
+    state: icon
+  - type: DeckHatch
+  - type: Construction
+    graph: PDeckHatch
+    node: built
+
+- type: construction
+  parent: BaseStructureFullTile
+  id: PDeckHatch
+  graph: PDeckHatch
+  targetNode: built
+
+- type: constructionGraph
+  id: PDeckHatch
+  start: start
+  graph:
+  - node: start
+    edges:
+    - to: built
+      completed:
+      - !type:SnapToGrid
+        southRotation: true
+      steps:
+      - material: Steel
+        amount: 3
+        doAfter: 2
+  - node: built
+    entity: PDeckHatch
+    edges:
+    - to: start
+      completed:
+      - !type:DeleteEntity {}
+      steps:
+      - tool: Welding
+        doAfter: 2

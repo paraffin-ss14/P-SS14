@@ -1,0 +1,9 @@
+multi-deck-current = Палуба { $level } / { $count }
+multi-deck-falling = Падение с палубы { $level }
+multi-deck-blocked = Проход недоступен. Проверьте опору, место для выхода и крепления.
+multi-deck-built = Площадка готова. Она открыта в космос! Перед подъёмом наденьте скафандр.
+multi-deck-arrived = Переход на соседнюю палубу.
+multi-deck-busy = Проход занят.
+multi-deck-travelling = Лифт отправляется. Оставайтесь у площадки.
+multi-deck-open = Люк открыт. Осторожно, перепад давления!
+multi-deck-closed = Люк закрыт.
