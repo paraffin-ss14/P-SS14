@@ -10,6 +10,7 @@ multi-deck-closed = Люк закрыт.
 multi-deck-hud = Палуба { $level } / { $count }    ·    Карта
 multi-deck-atlas = Карта палуб
 multi-deck-plan = Палуба { $level } из { $count }
+multi-deck-local-plan = Палуба { $level } из { $count }    ·    В поле зрения
 multi-deck-key-you = Вы
 multi-deck-key-stairs = Лестница
 multi-deck-key-lift = Лифт

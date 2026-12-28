@@ -1,5 +1,6 @@
 using System.Numerics;
 using Content.Shared.Camera;
+using Content.Shared.Eye.Blinding.Systems;
 using Content.Shared.MultiDeck;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
@@ -19,7 +20,16 @@ public sealed partial class DeckDisplaySystem : EntitySystem
     [Dependency] private SpriteSystem _sprites = default!;
     [Dependency] private IOverlayManager _overlays = default!;
 
-    private readonly BoxContainer _hud = new() { Orientation = BoxContainer.LayoutOrientation.Vertical, Visible = false };
+    [Dependency] private BlindableSystem _vision = default!;
+    private readonly BoxContainer _hud = new()
+    {
+        Orientation = BoxContainer.LayoutOrientation.Vertical,
+        Visible = false,
+        HorizontalAlignment = Control.HAlignment.Center,
+        VerticalAlignment = Control.VAlignment.Top,
+        Margin = new Thickness(0, 40, 0, 0),
+        SetWidth = 232,
+    };
     private readonly Button _floor = new() { MinWidth = 210 };
     private readonly ProgressBar _progress = new() { MinValue = 0, MaxValue = 1, Visible = false, SetHeight = 5 };
     private readonly Dictionary<int, DeckPlanEvent> _plans = new();
@@ -31,6 +41,8 @@ public sealed partial class DeckDisplaySystem : EntitySystem
     private int _selected;
     private int _level = -1;
     private int _levels;
+    private uint _generation;
+    private bool _fullPlans;
     private float _refresh;
     private float _liftTime;
     private float _duration;
@@ -69,9 +81,6 @@ public sealed partial class DeckDisplaySystem : EntitySystem
         _hud.AddChild(_floor);
         _hud.AddChild(_progress);
         _ui.RootControl.AddChild(_hud);
-        LayoutContainer.SetAnchorPreset(_hud, LayoutContainer.LayoutPreset.CenterTop);
-        LayoutContainer.SetMarginTop(_hud, 54);
-        LayoutContainer.SetMarginLeft(_hud, -105);
     }
 
     private void OnHatch(Entity<DeckHatchComponent> ent, ref AfterAutoHandleStateEvent args)
@@ -163,7 +172,7 @@ public sealed partial class DeckDisplaySystem : EntitySystem
             {
                 if (_lift != window) return;
                 window.Close();
-                RaiseNetworkEvent(new DeckLiftSelectEvent(msg.Pad, target));
+                RaiseNetworkEvent(new DeckLiftSelectEvent(msg.Pad, target, msg.Ticket));
             };
             body.AddChild(button);
         }
@@ -185,7 +194,13 @@ public sealed partial class DeckDisplaySystem : EntitySystem
         for (var i = 0; i < _levels; i++)
         {
             var index = i;
-            var button = new Button { Text = (i + 1).ToString("00"), HorizontalExpand = true, MinHeight = 32 };
+            var button = new Button
+            {
+                Text = (i + 1).ToString("00"),
+                HorizontalExpand = true,
+                MinHeight = 32,
+                Disabled = !_fullPlans && i != _level,
+            };
             button.OnPressed += _ => SelectLevel(index);
             buttons.AddChild(button);
         }
@@ -219,7 +234,7 @@ public sealed partial class DeckDisplaySystem : EntitySystem
         if (_chart == null || _title == null) return;
         _selected = index;
         _chart.Plan = _plans.GetValueOrDefault(index);
-        _title.Text = Loc.GetString("multi-deck-plan", ("level", index + 1), ("count", _levels));
+        _title.Text = Loc.GetString(_fullPlans ? "multi-deck-plan" : "multi-deck-local-plan", ("level", index + 1), ("count", _levels));
         _refresh = Math.Max(0, _refresh);
         // One request after the last click, even when rapidly changing tabs.
         _refresh = Math.Min(.22f, _refresh);
@@ -228,10 +243,12 @@ public sealed partial class DeckDisplaySystem : EntitySystem
     private void OnPlan(DeckPlanEvent msg)
     {
         if (Grid is not { } grid || GetNetEntity(grid) != msg.Grid ||
-            (uint)msg.Level >= _levels || msg.Width is < 1 or > 96 || msg.Height is < 1 or > 96 ||
+            msg.Generation != _generation || (_fullPlans != (msg.Revision != 0)) ||
+            (!_fullPlans && msg.Level != _level) || (uint)msg.Level >= _levels || msg.Width is < 1 or > 96 || msg.Height is < 1 or > 96 ||
             msg.Width * msg.Height != msg.Cells.Length || msg.Scale <= 0)
             return;
-        _plans[msg.Level] = msg;
+        if (_fullPlans)
+            _plans[msg.Level] = msg;
         if (_chart != null && msg.Level == _selected)
             _chart.Plan = msg;
     }
@@ -257,10 +274,15 @@ public sealed partial class DeckDisplaySystem : EntitySystem
             !TryComp(player, out TransformComponent? xf) || xf.GridUid is not { } grid ||
             !TryComp<DeckLevelComponent>(grid, out var deck))
         {
-            if (Grid != null) ResetDeck();
+            if (Grid != null)
+            {
+                ResetDeck();
+                FinishMotion();
+            }
             return;
         }
-        if (Grid != grid || _viewer != player || _levels != deck.Count || _level != deck.Index)
+        if (Grid != grid || _viewer != player || _levels != deck.Count || _level != deck.Index ||
+            _generation != deck.Generation || _fullPlans != deck.FullPlans)
         {
             if (_viewer != null && _viewer != player) FinishMotion();
             ResetDeck();
@@ -268,10 +290,20 @@ public sealed partial class DeckDisplaySystem : EntitySystem
             _viewer = player;
             _level = deck.Index;
             _levels = deck.Count;
+            _generation = deck.Generation;
+            _fullPlans = deck.FullPlans;
             _hud.Visible = true;
             if (_duration <= 0) FinishMotion();
         }
         if (_lift != null && Time > _liftTime) _lift.Close();
+        var canView = xf.ParentUid == grid && _vision.CanViewDeck(player);
+        _floor.Disabled = !canView;
+        if (!canView)
+        {
+            _atlas?.Close();
+            _plans.Clear();
+            Cells = [];
+        }
         if (Cells.Length > 0 && Time - _lastView > 1.15f) Cells = [];
         if (_chart != null)
         {
@@ -279,8 +311,9 @@ public sealed partial class DeckDisplaySystem : EntitySystem
             _chart.Clock = Time;
             if ((_refresh -= frameTime) <= 0)
             {
-                RaiseNetworkEvent(new DeckPlanRequest(_selected));
-                _refresh = 4.2f;
+                var revision = _plans.TryGetValue(_selected, out var saved) ? saved.Revision : 0;
+                RaiseNetworkEvent(new DeckPlanRequest(GetNetEntity(grid), _selected, _generation, revision));
+                _refresh = _fullPlans ? 2f : 1f;
             }
         }
         if (_duration <= 0) return;
