@@ -30,7 +30,8 @@ workers = 4
 gravity = 9.81
 
 [server_performance]
-initial_states_per_tick = 16
+# Set to 16 during a join burst if a short initial queue is acceptable.
+initial_states_per_tick = 0
 pvs_component_cache = true
 pvs_view_cache = true
 pvs_compact_history = true
