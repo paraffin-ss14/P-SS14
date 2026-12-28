@@ -12,7 +12,7 @@ namespace Content.Shared.Trigger.Components.Triggers;
 /// The user is the entity that collided with the fixture.
 /// </summary>
 [RegisterComponent, NetworkedComponent]
-[AutoGenerateComponentState, AutoGenerateComponentPause]
+[AutoGenerateComponentState]
 public sealed partial class TriggerOnProximityComponent : BaseTriggerOnXComponent
 {
     /// <summary>
@@ -61,14 +61,14 @@ public sealed partial class TriggerOnProximityComponent : BaseTriggerOnXComponen
     /// When can the trigger run again?
     /// </summary>
     [DataField(customTypeSerializer: typeof(TimeOffsetSerializer))]
-    [AutoNetworkedField, AutoPausedField]
+    [AutoNetworkedField]
     public TimeSpan NextTrigger = TimeSpan.Zero;
 
     /// <summary>
     /// When will the visual state be updated again after activation?
     /// </summary>
     [DataField(customTypeSerializer: typeof(TimeOffsetSerializer))]
-    // The disabled value cannot be advanced by the generated pause handler.
+    // The pause handler preserves the disabled value.
     [AutoNetworkedField]
     public TimeSpan NextVisualUpdate = TimeSpan.Zero;
 

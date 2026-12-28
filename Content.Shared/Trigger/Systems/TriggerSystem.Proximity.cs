@@ -18,8 +18,10 @@ public sealed partial class TriggerSystem
 
     private static void OnProximityUnpaused(Entity<TriggerOnProximityComponent> ent, ref EntityUnpausedEvent args)
     {
-        ref var next = ref ent.Comp.NextVisualUpdate;
-        next = next >= TimeSpan.MaxValue - args.PausedTime ? TimeSpan.MaxValue : next + args.PausedTime;
+        // One handler owns both offsets. A disabled timer stays disabled.
+        var limit = TimeSpan.MaxValue - args.PausedTime;
+        ent.Comp.NextTrigger = ent.Comp.NextTrigger >= limit ? TimeSpan.MaxValue : ent.Comp.NextTrigger + args.PausedTime;
+        ent.Comp.NextVisualUpdate = ent.Comp.NextVisualUpdate >= limit ? TimeSpan.MaxValue : ent.Comp.NextVisualUpdate + args.PausedTime;
     }
 
     private void OnProximityAnchor(Entity<TriggerOnProximityComponent> ent, ref AnchorStateChangedEvent args)
