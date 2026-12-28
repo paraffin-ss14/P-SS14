@@ -23,15 +23,21 @@ public sealed class DeckViewEvent(NetEntity grid, DeckViewCell[] cells) : Entity
 }
 
 [Serializable, NetSerializable]
-public sealed class DeckPlanRequest(int level) : EntityEventArgs
+public sealed class DeckPlanRequest(NetEntity grid, int level, uint generation, ulong known) : EntityEventArgs
 {
+    public readonly NetEntity Grid = grid;
+    public readonly uint Generation = generation;
+    public readonly ulong Known = known;
     public readonly int Level = level;
 }
 
 [Serializable, NetSerializable]
 public sealed class DeckPlanEvent(NetEntity grid, int level, int x, int y, int width, int height, int scale,
-    byte[] cells) : EntityEventArgs
+    byte[] cells, uint generation, ulong revision) : EntityEventArgs
 {
+    public readonly uint Generation = generation;
+    // A zero revision is a local sight sample and must never be cached.
+    public readonly ulong Revision = revision;
     public readonly NetEntity Grid = grid;
     public readonly int Level = level;
     public readonly int X = x;
@@ -43,16 +49,18 @@ public sealed class DeckPlanEvent(NetEntity grid, int level, int x, int y, int w
 }
 
 [Serializable, NetSerializable]
-public sealed class DeckLiftMenuEvent(NetEntity pad, int floor, int stops) : EntityEventArgs
+public sealed class DeckLiftMenuEvent(NetEntity pad, int floor, int stops, uint ticket) : EntityEventArgs
 {
+    public readonly uint Ticket = ticket;
     public readonly NetEntity Pad = pad;
     public readonly int Floor = floor;
     public readonly int Stops = stops;
 }
 
 [Serializable, NetSerializable]
-public sealed class DeckLiftSelectEvent(NetEntity pad, int target) : EntityEventArgs
+public sealed class DeckLiftSelectEvent(NetEntity pad, int target, uint ticket) : EntityEventArgs
 {
+    public readonly uint Ticket = ticket;
     public readonly NetEntity Pad = pad;
     public readonly int Target = target;
 }

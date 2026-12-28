@@ -1,8 +1,17 @@
 using Content.Shared.ActionBlocker;
 using Content.Shared.Movement.Events;
 using Robust.Shared.GameStates;
+using Robust.Shared.Configuration;
 
 namespace Content.Shared.MultiDeck;
+
+[CVarDefs]
+public sealed class DeckCVars
+{
+    // Full blueprints can reveal sealed rooms. Only opt in on trusted servers.
+    public static readonly CVarDef<bool> FullPlans =
+        CVarDef.Create("multideck.full_plans", false, CVar.SERVERONLY);
+}
 
 /// <summary>Replicated on the actual grid. The player's parent grid determines the displayed level.</summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
@@ -10,6 +19,8 @@ public sealed partial class DeckLevelComponent : Component
 {
     [DataField, AutoNetworkedField] public int Index;
     [DataField, AutoNetworkedField] public int Count;
+    [AutoNetworkedField] public bool FullPlans;
+    [AutoNetworkedField] public uint Generation;
 }
 
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
