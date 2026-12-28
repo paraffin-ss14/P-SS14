@@ -22,6 +22,14 @@ public sealed partial class MiningScannerSystem : EntitySystem
         SubscribeLocalEvent<MiningScannerComponent, EntGotInsertedIntoContainerMessage>(OnInserted);
         SubscribeLocalEvent<MiningScannerComponent, EntGotRemovedFromContainerMessage>(OnRemoved);
         SubscribeLocalEvent<MiningScannerComponent, ItemToggledEvent>(OnToggled);
+        SubscribeLocalEvent<MiningScannerViewerComponent, EntityUnpausedEvent>(OnViewerUnpaused);
+    }
+
+    private static void OnViewerUnpaused(Entity<MiningScannerViewerComponent> ent, ref EntityUnpausedEvent args)
+    {
+        // An inactive scanner has no pending ping.
+        ref var next = ref ent.Comp.NextPingTime;
+        next = next >= TimeSpan.MaxValue - args.PausedTime ? TimeSpan.MaxValue : next + args.PausedTime;
     }
 
     private void OnInserted(Entity<MiningScannerComponent> ent, ref EntGotInsertedIntoContainerMessage args)

@@ -68,7 +68,8 @@ public sealed partial class TriggerOnProximityComponent : BaseTriggerOnXComponen
     /// When will the visual state be updated again after activation?
     /// </summary>
     [DataField(customTypeSerializer: typeof(TimeOffsetSerializer))]
-    [AutoNetworkedField, AutoPausedField]
+    // The disabled value cannot be advanced by the generated pause handler.
+    [AutoNetworkedField]
     public TimeSpan NextVisualUpdate = TimeSpan.Zero;
 
     /// <summary>

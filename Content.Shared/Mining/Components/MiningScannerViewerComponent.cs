@@ -4,7 +4,7 @@ using Robust.Shared.Map;
 
 namespace Content.Shared.Mining.Components;
 
-[RegisterComponent, NetworkedComponent, AutoGenerateComponentState, AutoGenerateComponentPause, Access(typeof(MiningScannerSystem))]
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState, Access(typeof(MiningScannerSystem))]
 public sealed partial class MiningScannerViewerComponent : Component
 {
     [DataField, ViewVariables(VVAccess.ReadOnly), AutoNetworkedField]
@@ -16,7 +16,7 @@ public sealed partial class MiningScannerViewerComponent : Component
     [DataField, AutoNetworkedField]
     public TimeSpan PingDelay = TimeSpan.FromSeconds(5);
 
-    [DataField, AutoNetworkedField, AutoPausedField]
+    [DataField, AutoNetworkedField]
     public TimeSpan NextPingTime = TimeSpan.MaxValue;
 
     [DataField]

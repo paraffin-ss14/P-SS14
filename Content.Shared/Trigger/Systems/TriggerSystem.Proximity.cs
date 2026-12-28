@@ -11,8 +11,15 @@ public sealed partial class TriggerSystem
         SubscribeLocalEvent<TriggerOnProximityComponent, StartCollideEvent>(OnProximityStartCollide);
         SubscribeLocalEvent<TriggerOnProximityComponent, EndCollideEvent>(OnProximityEndCollide);
         SubscribeLocalEvent<TriggerOnProximityComponent, MapInitEvent>(OnMapInit);
+        SubscribeLocalEvent<TriggerOnProximityComponent, EntityUnpausedEvent>(OnProximityUnpaused);
         // Shouldn't need re-anchoring.
         SubscribeLocalEvent<TriggerOnProximityComponent, AnchorStateChangedEvent>(OnProximityAnchor);
+    }
+
+    private static void OnProximityUnpaused(Entity<TriggerOnProximityComponent> ent, ref EntityUnpausedEvent args)
+    {
+        ref var next = ref ent.Comp.NextVisualUpdate;
+        next = next >= TimeSpan.MaxValue - args.PausedTime ? TimeSpan.MaxValue : next + args.PausedTime;
     }
 
     private void OnProximityAnchor(Entity<TriggerOnProximityComponent> ent, ref AnchorStateChangedEvent args)
