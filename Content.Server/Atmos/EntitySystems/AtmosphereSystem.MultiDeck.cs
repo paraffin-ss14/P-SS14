@@ -24,6 +24,24 @@ public sealed partial class AtmosphereSystem
     private readonly float[] _kept = new float[64 * Atmospherics.AdjustedNumberOfGases];
     private readonly float[] _removed = new float[64 * Atmospherics.AdjustedNumberOfGases];
 
+    // Only skip a transfer if the normal 8% split, trace-gas thresholds
+    // and recombination leave every species unchanged. Fire is checked separately.
+    internal bool BalancedDeckAir(GasMixture a, GasMixture b)
+    {
+        if (a.Immutable || b.Immutable || a.Temperature != b.Temperature ||
+            a.Temperature > 350 || !a.Moles.AsSpan().SequenceEqual(b.Moles))
+            return false;
+        foreach (var moles in a.Moles)
+        {
+            if (moles == 0)
+                continue;
+            var removed = moles * .08f;
+            var kept = moles - removed;
+            if (removed < Atmospherics.GasMinMoles || kept < Atmospherics.GasMinMoles || kept + removed != moles)
+                return false;
+        }
+        return true;
+    }
     internal float ExchangeDeckAir(GasMixture[] mixtures, int count, float exchanged)
     {
         if (count is < 2 or > 64 || count > mixtures.Length || (count & 1) != 0)

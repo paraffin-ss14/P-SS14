@@ -17,7 +17,7 @@ from pathlib import Path
 if not __debug__:
     raise RuntimeError("Run these assertions without python -O.")
 parser = argparse.ArgumentParser(
-    description="Test a trusted, unpacked Windows V8 server with the official SS14.Loader over localhost."
+    description="Test a trusted, unpacked Windows V9 server with the official SS14.Loader over localhost."
 )
 parser.add_argument("server", type=Path)
 parser.add_argument("--out", type=Path)
@@ -156,7 +156,7 @@ def status():
         {k: v for k, v in data.items() if k in ("name", "map", "preset", "players", "round_id", "run_level")},
     )
     req.close()
-    assert data.get("name") == "SS14 - P-RobustToolbox V8"
+    assert data.get("name") == "SS14 - P-RobustToolbox V9"
     assert data["map"] == "Saltern" and data["run_level"] == 1 and data["preset"] == "Sandbox", data
     return data
 
@@ -544,4 +544,4 @@ assert any("ENABLING sandboxing" in l for l in lines)
 assert any("Runlevel changed to: InGame" in l for l in lines)
 for assembly in ("Content.Shared.Database", "Content.Shared", "Content.Client"):
     assert any(assembly + ": Verified IL" in l for l in lines)
-report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V8 server with Rust")
+report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V9 server with Rust")

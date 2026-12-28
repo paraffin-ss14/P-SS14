@@ -54,6 +54,10 @@ public sealed partial class DeckSystem : EntitySystem
         public readonly HashSet<Cell> Ducts = new();
         public readonly HashSet<Cell> DirtyCells = new();
         public readonly HashSet<Cell> Openings = new();
+        public readonly Dictionary<Sector, int> Sectors = new();
+        public bool SectorsDirty = true;
+        public long IdleShaftScans;
+        public long BalancedVents;
         public readonly HashSet<Vector2i> OccupiedShafts = new();
         public readonly Dictionary<EntityUid, Fall> Falls = new();
         public readonly List<LiftTrip> Trips = new();
@@ -245,21 +249,27 @@ public sealed partial class DeckSystem : EntitySystem
             return;
 
         var changed = false;
+        var upperChanged = false;
         foreach (var cell in ship.DirtyCells)
         {
             var type = ReadCell(ship.Grids[cell.Level], cell.At);
-            changed |= ship.Layout.Set(new DeckCell(cell.At.X, cell.At.Y, cell.Level, type));
+            if (ship.Layout.Set(new DeckCell(cell.At.X, cell.At.Y, cell.Level, type)))
+            {
+                changed = true;
+                upperChanged |= cell.Level > 0;
+            }
             if (type == DeckTile.Empty && cell.Level > 0)
-                ship.Openings.Add(cell);
+                ship.SectorsDirty |= ship.Openings.Add(cell);
             else
-                ship.Openings.Remove(cell);
+                ship.SectorsDirty |= ship.Openings.Remove(cell);
         }
 
         ship.DirtyCells.Clear();
         if (changed && ship.Layout.Count > 0)
         {
             ship.Layout.Flush();
-            ship.Upper.Rebuild(ship.Layout);
+            if (upperChanged)
+                ship.Upper.Rebuild(ship.Layout);
             ship.Rebuilds++;
         }
     }
@@ -325,6 +335,7 @@ public sealed partial class DeckSystem : EntitySystem
 
     public override void Shutdown()
     {
+        CancelCapture();
         PollSave(drain: true);
         foreach (var ship in _ships)
             ship.World.Dispose();

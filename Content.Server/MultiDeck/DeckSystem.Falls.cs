@@ -53,16 +53,23 @@ public sealed partial class DeckSystem
                 var top = ship.Grids[duct.Level];
                 var bottom = ship.Grids[duct.Level-1];
                 if (!Clear(top, duct.At) || !Clear(bottom, duct.At) ||
-                    Air(top,duct.At,true) is not { Immutable: false } a ||
-                    Air(bottom,duct.At,true) is not { Immutable: false } b || ReferenceEquals(a,b)) continue;
+                    Air(top,duct.At) is not { Immutable: false } a ||
+                    Air(bottom,duct.At) is not { Immutable: false } b || ReferenceEquals(a,b)) continue;
+                if (_atmos.BalancedDeckAir(a,b))
+                {
+                    ship.BalancedVents++;
+                    ship.Ignitions += _atmos.ExposeDeckFire(top,bottom,duct.At);
+                    continue;
+                }
+                Air(top,duct.At,true);
+                Air(bottom,duct.At,true);
                 _mixtures[0] = a;
                 _mixtures[1] = b;
                 ship.Exchanged = _atmos.ExchangeDeckAir(_mixtures, 2, ship.Exchanged);
                 Array.Clear(_mixtures,0,2);
                 ship.Ignitions += _atmos.ExposeDeckFire(top,bottom,duct.At);
             }
-            foreach (var cell in ship.Openings)
-                ScanOpening(ship, cell);
+            ScanSectors(ship);
         }
 
         if (ship.Falls.Count == 0)
@@ -179,6 +186,11 @@ public sealed partial class DeckSystem
                 }
                 if (a.TotalMoles + b.TotalMoles < .0001f)
                     continue;
+                if (_atmos.BalancedDeckAir(a,b))
+                {
+                    ship.BalancedVents++;
+                    continue;
+                }
                 Air(above, cell.At, true);
                 Air(below, cell.At, true);
                 if (!a.Immutable) _used.Add(a);

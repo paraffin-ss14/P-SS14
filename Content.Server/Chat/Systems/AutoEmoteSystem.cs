@@ -74,7 +74,10 @@ public sealed partial class AutoEmoteSystem : EntitySystem
         {
             autoEmote.EmoteTimers[key] += args.PausedTime;
         }
-        autoEmote.NextEmoteTime += args.PausedTime;
+        // Empty emote sets use MaxValue to disable the timer.
+        autoEmote.NextEmoteTime = autoEmote.NextEmoteTime >= TimeSpan.MaxValue - args.PausedTime
+            ? TimeSpan.MaxValue
+            : autoEmote.NextEmoteTime + args.PausedTime;
     }
 
     /// <summary>

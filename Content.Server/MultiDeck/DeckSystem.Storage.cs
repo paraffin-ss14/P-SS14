@@ -53,7 +53,7 @@ public sealed partial class DeckSystem
     private void CheckSlot(ResPath path)
     {
         PollSave();
-        if (_saveJob != null)
+        if (_saveJob != null || _capture != null)
             throw new InvalidOperationException("Another snapshot is being written.");
         if (_resources.UserData.Exists(path))
             throw new InvalidOperationException("Slot exists. Choose a different name.");
@@ -64,12 +64,21 @@ public sealed partial class DeckSystem
     {
         var opts = SerializationOptions.Default;
         opts.Category = type;
+        if (type == FileCategory.Map)
+            opts.MissingEntityBehaviour = MissingEntityBehaviour.Ignore;
+        var (node, category) = _deckLoader.SerializeEntitiesRecursive(SnapshotRoots(uid, type), opts);
+        if (type != category)
+            throw new InvalidOperationException("Unexpected snapshot category.");
+        return node;
+    }
+
+    private HashSet<EntityUid> SnapshotRoots(EntityUid uid, FileCategory type)
+    {
         // A map export owns only this map. Do not follow round-wide station
         // references into CentCom, deleted spawners, player minds or other maps.
         HashSet<EntityUid> roots = [uid];
         if (type == FileCategory.Map)
         {
-            opts.MissingEntityBehaviour = MissingEntityBehaviour.Ignore;
             // Keep the nullspace records actually owned by this map. Other maps
             // and live user sessions are deliberately outside the snapshot.
             var members = AllEntityQuery<StationMemberComponent, TransformComponent>();
@@ -81,10 +90,7 @@ public sealed partial class DeckSystem
                 if (Exists(chunk.Root) && (chunk.Root == uid || Transform(chunk.Root).MapUid == uid))
                     roots.Add(id);
         }
-        var (node, category) = _deckLoader.SerializeEntitiesRecursive(roots, opts);
-        if (type != category)
-            throw new InvalidOperationException("Unexpected snapshot category.");
-        return node;
+        return roots;
     }
 
     // Runtime spawners can leave deleted occupants in saved containers. Drop

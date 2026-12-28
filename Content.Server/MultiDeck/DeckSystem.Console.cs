@@ -41,7 +41,7 @@ public sealed partial class DeckCommand : IConsoleCommand
         pdeck stopbench
         pdeck save GRID SLOT
         pdeck savemap MAP SLOT
-        pdeck autosave MAP SECONDS
+        pdeck autosave MAP SECONDS [sliced]
         pdeck recover
         pdeck load SLOT MAP X Y
         pdeck board GRID [PLAYER]
@@ -148,8 +148,8 @@ public sealed partial class DeckSystem
                 Flush(ship);
                 return $"Vents={count} open={open}";
             }
-            case "autosave" when args.Length == 3:
-                return Autosave(new MapId(Number(1)),Number(2));
+            case "autosave" when args.Length == 3 || args.Length == 4 && args[3] == "sliced":
+                return Autosave(new MapId(Number(1)),Number(2),args.Length == 4);
             case "recover" when args.Length == 1:
                 return Recover();
             case "savemap" when args.Length == 3:
@@ -189,7 +189,7 @@ public sealed partial class DeckSystem
             case "stats" when args.Length == 2:
             {
                 var ship = Vessel(Find(1));
-                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount} contacts={ship.Contacts} upperMass={ship.Upper.Mass} impactJ={ship.LastImpactJoules:F0} breaches={ship.Breaches} ducts={ship.Ducts.Count} ignitions={ship.Ignitions}");
+                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount} contacts={ship.Contacts} upperMass={ship.Upper.Mass} impactJ={ship.LastImpactJoules:F0} breaches={ship.Breaches} ducts={ship.Ducts.Count} ignitions={ship.Ignitions} idleShaftScans={ship.IdleShaftScans} balancedVents={ship.BalancedVents} hullBatches={Robust.Server.Physics3D.UpperHull.NativePairBatches}");
             }
             case "board" when args.Length is 2 or 3:
             {

@@ -9,12 +9,17 @@ public sealed partial class PathfindingSystem
     // doors and access) come from GetTileCost, never from guessed Rust defaults.
     private readonly RouteGraph _routeScratch = new();
 
+    private readonly record struct RouteKey(int Start, int Goal, float X, float Y, float Distance);
     private sealed class RouteGraph
     {
+        // Published only after a successful search. No task can consume or
+        // change its result list until Parallel.For has joined all workers.
+        public readonly Dictionary<RouteKey,List<PathPoly>> Solved = new();
         public AStarPathRequest? Policy;
         public void Clear()
         {
             Policy = null;
+            Solved.Clear();
             Polys.Clear();
             Index.Clear();
             Nodes.Clear();
@@ -96,6 +101,18 @@ public sealed partial class PathfindingSystem
 
         if (request.Distance > 0 && request.End.EntityId != to.GraphUid)
             return UpdateAStarPath(request);
+        var key = new RouteKey(start, goal, request.End.X, request.End.Y, request.Distance);
+        if (!ServerBatch.Verify && ServerBatch.Native)
+        {
+            List<PathPoly>? cached;
+            lock (graph.Solved)
+                graph.Solved.TryGetValue(key, out cached);
+            if (cached != null)
+            {
+                request.Polys.AddRange(cached);
+                return PathResult.Path;
+            }
+        }
         Span<int> indices = stackalloc int[graph.Polys.Count];
         var length = ServerBatch.FindPath(CollectionsMarshal.AsSpan(graph.Nodes),
             CollectionsMarshal.AsSpan(graph.Edges), start, goal, indices, request.End.X, request.End.Y, request.Distance);
@@ -123,6 +140,8 @@ public sealed partial class PathfindingSystem
         request.Polys.EnsureCapacity(length);
         foreach (var index in indices[..length])
             request.Polys.Add(graph.Polys[index]);
+        lock (graph.Solved)
+            graph.Solved.TryAdd(key, request.Polys);
         return PathResult.Path;
     }
 }

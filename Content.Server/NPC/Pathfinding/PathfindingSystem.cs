@@ -76,6 +76,7 @@ namespace Content.Server.NPC.Pathfinding
         /// How many paths we can process in a single tick.
         /// </summary>
         private const int PathTickLimit = 256;
+        private readonly ParallelOptions _pathOptions = new();
 
         private int _portalIndex;
         private readonly Dictionary<int, PathPortal> _portals = new();
@@ -104,10 +105,8 @@ namespace Content.Server.NPC.Pathfinding
             if (!_enabled)
                 return;
 
-            var options = new ParallelOptions()
-            {
-                MaxDegreeOfParallelism = _parallel.ParallelProcessCount,
-            };
+            var options = _pathOptions;
+            options.MaxDegreeOfParallelism = _parallel.ParallelProcessCount;
 
             UpdateGrid(options);
             _stopwatch.Restart();

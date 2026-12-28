@@ -28,24 +28,32 @@ public sealed partial class DeckSystem
     private sealed record ArchiveShip(int Root, bool Demo, Cell[] Holes, Cell[] Vents,
         (int Lower,int Upper)[] Risers, MappingDataNode[] Decks);
 
-    private string Autosave(MapId id, int seconds)
+    private string Autosave(MapId id, int seconds, bool sliced)
     {
         if (seconds == 0)
         {
+            CancelCapture();
             _autoEntity = null;
             return "Autosave disabled";
         }
         if (seconds is < 30 or > 43200 || id == MapId.Nullspace || !_map.TryGetMap(id,out var map))
             throw new ArgumentException("Expected a live map and 30..43200 seconds, or 0 to stop.");
+        CancelCapture();
+        _sliced = sliced;
         _autoMap = id;
         _autoEntity = map;
         _period = seconds;
         _remaining = 0;
-        return $"Autosave map={id} period={seconds}";
+        return $"Autosave map={id} period={seconds} sliced={sliced}";
     }
 
     private void StepAutosave(float dt)
     {
+        if (_capture != null)
+        {
+            AdvanceCapture();
+            return;
+        }
         if (_autoEntity is not { } map || (_remaining -= dt) > 0) return;
         if (!_map.TryGetMap(_autoMap,out var active) || active != map || TerminatingOrDeleted(map))
         {
@@ -64,6 +72,12 @@ public sealed partial class DeckSystem
             Log.Info("Checkpoint deferred during travel or while players are aboard.");
             return;
         }
+        _capture = CaptureCheckpoint(map, ships).GetEnumerator();
+        AdvanceCapture();
+    }
+
+    private IEnumerable<bool> CaptureCheckpoint(EntityUid map, Ship[] ships)
+    {
         var keys = new Dictionary<EntityUid,int>();
         int MarkEntity(EntityUid uid)
         {
@@ -86,7 +100,16 @@ public sealed partial class DeckSystem
                 images.Add(new ArchiveShip(MarkEntity(ship.Root),ship.Demo,ship.Openings.ToArray(),
                     ship.Ducts.ToArray(),links,decks));
             }
-            var station = Snapshot(map,FileCategory.Map);
+            MappingDataNode? station = null;
+            if (_sliced)
+            {
+                foreach (var step in CaptureMap(map, ships, value => station = value))
+                    yield return step;
+            }
+            else
+                station = Snapshot(map,FileCategory.Map);
+            if (station == null)
+                throw new InvalidOperationException("Incomplete station snapshot.");
             var data = _resources.UserData;
             data.CreateDir(new ResPath("/multideck"));
             data.CreateDir(RecoveryDir);
@@ -151,13 +174,11 @@ public sealed partial class DeckSystem
                 }
             });
         }
-        catch (Exception e)
-        {
-            Log.Warning($"Checkpoint deferred: {e.Message}");
-        }
         finally
         {
-            foreach (var id in keys.Keys) RemComp<DeckSnapshotIdComponent>(id);
+            foreach (var id in keys.Keys)
+                if (!TerminatingOrDeleted(id))
+                    RemComp<DeckSnapshotIdComponent>(id);
         }
     }
 
@@ -170,7 +191,7 @@ public sealed partial class DeckSystem
     private string Recover()
     {
         PollSave();
-        if (_saveJob != null) throw new InvalidOperationException("Wait for the current snapshot to finish.");
+        if (_saveJob != null || _capture != null) throw new InvalidOperationException("Wait for the current snapshot to finish.");
         foreach (var name in Checkpoints())
         {
             using var file = _resources.UserData.Open(RecoveryDir / name,FileMode.Open,FileAccess.Read,FileShare.Read);
