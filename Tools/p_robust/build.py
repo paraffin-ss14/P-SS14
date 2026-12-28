@@ -89,7 +89,7 @@ if __name__ == "__main__":
         lib = RT / "Robust.Server/Physics3D/Native/target/release" / name
     require(lib.is_file() and lib.name == name, f"Expected {name}")
     if args.package:
-        file = args.output or REPO / "release" / ("P-SS14-V9-" + args.platform + ".zip")
+        file = args.output or REPO / "release" / ("P-SS14-V10-" + args.platform + ".zip")
         package(args.package, file, args.platform, lib)
     else:
         subprocess.run(

@@ -17,7 +17,7 @@ from pathlib import Path
 if not __debug__:
     raise RuntimeError("Run these assertions without python -O.")
 parser = argparse.ArgumentParser(
-    description="Test a trusted, unpacked Windows V9 server with the official SS14.Loader over localhost."
+    description="Test a trusted, unpacked Windows V10 server with the official SS14.Loader over localhost."
 )
 parser.add_argument("server", type=Path)
 parser.add_argument("--out", type=Path)
@@ -156,7 +156,7 @@ def status():
         {k: v for k, v in data.items() if k in ("name", "map", "preset", "players", "round_id", "run_level")},
     )
     req.close()
-    assert data.get("name") == "SS14 - P-RobustToolbox V9"
+    assert data.get("name") == "SS14 - P-RobustToolbox V10"
     assert data["map"] == "Saltern" and data["run_level"] == 1 and data["preset"] == "Sandbox", data
     return data
 
@@ -361,11 +361,34 @@ try:
     time.sleep(2)
     inspect(actor, 2)
     assert status()["players"] == 1 and client.poll() is None
+    put(actor, upper, 0, 1)
+    use(hatch, actor)
+    time.sleep(1.3)
+    assert int(stats()[5]) >= 1
+    put(actor, upper, 0, 0)
+    time.sleep(2)
+    inspect(actor, 1)
+    landed = stats()
+    assert int(landed[7]) == int(before[7]) + 1 and float(landed[8]) == 3
+    report("PASS: player fell through open hatch and landed")
+    put(actor, root, -2, 1)
+    use(up, actor)
+    time.sleep(1.2)
+    put(actor, upper, 0, 1)
+    use(hatch, actor)
+    put(actor, upper, -2, 1)
     use(down, actor)
     time.sleep(1.5)
     inspect(actor, 1)
     assert status()["players"] == 1 and client.poll() is None
     report("PASS: network client remained connected across both deck transfers")
+    put(actor, root, 2, 1)
+    use(lift, actor)
+    time.sleep(2.2)
+    assert stats()[10] == "0"
+    inspect(actor, 1)
+    assert client.poll() is None
+    report("PASS: calling lift without selecting a floor did not move the passenger")
     cmd("leave", r"Returned \d+")
     time.sleep(2)
     assert client.poll() is None and status()["players"] == 1
@@ -390,7 +413,7 @@ try:
     inspect(cargo, 1)
     after = stats()
     assert (
-        after[7] == "1"
+        int(after[7]) == int(landed[7]) + 1
         and float(after[8]) == 3
         and float(after[9]) > 0
         and int(after[2]) + 1 == int(before[2])
@@ -404,7 +427,7 @@ try:
     cmd("tile " + upper + " 1 1 empty", "Set empty")
     time.sleep(2.5)
     inspect(crew, 1)
-    assert stats()[7] == "2"
+    assert int(stats()[7]) == int(after[7]) + 1
     cmd("inspect " + crew, r"level=1 falling=False .*mobile=True")
     report("PASS: movement restored after landing")
     cmd("tile " + upper + " 1 1 floor", "Set floor")
@@ -544,4 +567,4 @@ assert any("ENABLING sandboxing" in l for l in lines)
 assert any("Runlevel changed to: InGame" in l for l in lines)
 for assembly in ("Content.Shared.Database", "Content.Shared", "Content.Client"):
     assert any(assembly + ": Verified IL" in l for l in lines)
-report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V9 server with Rust")
+report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V10 server with Rust")
