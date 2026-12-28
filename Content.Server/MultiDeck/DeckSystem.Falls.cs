@@ -106,7 +106,7 @@ public sealed partial class DeckSystem
         var grid = ship.Grids[cell.Level];
         var at = cell.At;
         if (Gravity <= 0 || !TryComp<GravityComponent>(grid, out var gravity) || !gravity.Enabled ||
-            ship.OccupiedShafts.Contains(at) || Landing(ship, cell.Level, at) == null)
+            ship.OccupiedShafts.Contains(at) || Landing(ship, cell.Level, at) is not { } target)
             return;
 
         _nearby.Clear();
@@ -123,6 +123,8 @@ public sealed partial class DeckSystem
             ship.Falls.Add(uid, new Fall(cell.Level, at));
             ship.OccupiedShafts.Add(at);
             EnsureComp<DeckFallingComponent>(uid);
+            Motion(uid, DeckMotion.Fall, cell.Level, target,
+                MathF.Sqrt(2 * (cell.Level - target) * DeckLayout.Height / Gravity));
             break;
         }
     }
@@ -136,6 +138,12 @@ public sealed partial class DeckSystem
             return true;
 
         var motion = ship.World.GetMotion(uid);
+        var descent = (byte)Math.Clamp((fall.From + (Radius - motion.Position.Z) / DeckLayout.Height) * 16, 0, 255);
+        if (TryComp<DeckFallingComponent>(uid, out var falling) && falling.Descent != descent)
+        {
+            falling.Descent = descent;
+            Dirty(uid, falling);
+        }
         fall.MaxSpeed = Math.Max(fall.MaxSpeed, -motion.Velocity.Z);
         var floor = target * DeckLayout.Height;
         if (motion.Position.Z < floor - .1f)

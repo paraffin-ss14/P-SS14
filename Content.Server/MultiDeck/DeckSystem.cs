@@ -8,6 +8,7 @@ using Content.Shared.Gravity;
 using Content.Shared.Interaction;
 using Content.Shared.MultiDeck;
 using Content.Shared.Shuttles.Components;
+using Content.Shared.Station.Components;
 using Content.Shared.Wall;
 using Robust.Server.Physics3D;
 using Robust.Shared.Configuration;
@@ -47,6 +48,7 @@ public sealed partial class DeckSystem : EntitySystem
         public readonly PhysicsWorld3D World = world;
         public readonly List<EntityUid> Grids = [root];
         public readonly UpperHull Upper = new();
+        public readonly Dictionary<int, Plan> Plans = new();
         public long Contacts;
         public float LastImpactJoules;
         public int Breaches;
@@ -75,6 +77,8 @@ public sealed partial class DeckSystem : EntitySystem
     public override void Initialize()
     {
         base.Initialize();
+        SubscribeNetworkEvent<DeckLiftSelectEvent>(OnLiftChoice);
+        SubscribeNetworkEvent<DeckPlanRequest>(OnPlanRequest);
         SubscribeLocalEvent<TileChangedEvent>(OnTile);
         SubscribeLocalEvent<WallComponent, ComponentStartup>(OnWallStart);
         SubscribeLocalEvent<WallComponent, ComponentShutdown>(OnWallStop);
@@ -124,13 +128,17 @@ public sealed partial class DeckSystem : EntitySystem
         => IsHole(grid, at) ? DeckTile.Empty :
             Anchored<WallComponent>(grid, at) != null ? DeckTile.Wall : DeckTile.Floor;
 
+    private bool IsDeckBase(EntityUid grid)
+        => !HasComp<MapComponent>(grid) &&
+           (HasComp<ShuttleComponent>(grid) || HasComp<StationMemberComponent>(grid));
+
     private Ship Register(EntityUid root)
     {
         if (_byGrid.TryGetValue(root, out var current))
             return current;
-        if (!Enabled || !HasComp<ShuttleComponent>(root) || HasComp<MapComponent>(root) ||
+        if (!Enabled || !IsDeckBase(root) ||
             !TryComp<MapGridComponent>(root, out var grid))
-            throw new InvalidOperationException("Expected a shuttle grid and physics3d.enabled=true.");
+            throw new InvalidOperationException("Expected a shuttle or station grid and physics3d.enabled=true.");
 
         var world = new PhysicsWorld3D(-Vector3.UnitZ * Gravity);
         PhysicsWorld3D.DeckTerrain layout;
@@ -250,6 +258,7 @@ public sealed partial class DeckSystem : EntitySystem
 
         var changed = false;
         var upperChanged = false;
+        ship.Plans.Clear();
         foreach (var cell in ship.DirtyCells)
         {
             var type = ReadCell(ship.Grids[cell.Level], cell.At);
@@ -329,6 +338,7 @@ public sealed partial class DeckSystem : EntitySystem
         UpdateExteriors(frameTime);
         CheckRisers();
         StepNavigation(frameTime);
+        UpdateSight(frameTime);
         StepObservers();
         StepStationRun();
     }
@@ -339,6 +349,7 @@ public sealed partial class DeckSystem : EntitySystem
         PollSave(drain: true);
         foreach (var ship in _ships)
             ship.World.Dispose();
+        _viewers.Clear();
         _ships.Clear();
         _byGrid.Clear();
         base.Shutdown();
