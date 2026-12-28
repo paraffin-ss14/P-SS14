@@ -42,7 +42,7 @@ def package(archive, output, rid, library):
             "Expected a complete Hybrid ACZ distribution.",
         )
         require(not names.intersection(NAMES.values()), "Use the original SS14 server zip as input.")
-        require(not names.intersection({startup, "p-robust.local.toml"}), "Extra startup files in input.")
+        require(not names.intersection({startup, "p-robust.local.toml", "p-robust.public.toml", "host.py"}), "Extra startup files in input.")
         raw = base.read("Robust.Server.deps.json")
         require(json.loads(raw)["runtimeTarget"]["name"].endswith("/" + rid), "Platform mismatch.")
         verify_deps(raw)
@@ -60,6 +60,8 @@ def package(archive, output, rid, library):
             if path.is_file():
                 out.write(path, "Notices/RobustToolbox/" + path.name)
         out.write(REPO / "p-robust.local.toml", "p-robust.local.toml")
+        out.write(REPO / "p-robust.public.toml", "p-robust.public.toml")
+        out.write(HERE / "host.py", "host.py")
         entry = zipfile.ZipInfo(startup)
         entry.external_attr = 0o100755 << 16
         out.writestr(entry, (HERE / startup).read_bytes().replace(b"\r\n", b"\n"))
@@ -89,7 +91,7 @@ if __name__ == "__main__":
         lib = RT / "Robust.Server/Physics3D/Native/target/release" / name
     require(lib.is_file() and lib.name == name, f"Expected {name}")
     if args.package:
-        file = args.output or REPO / "release" / ("P-SS14-V10-" + args.platform + ".zip")
+        file = args.output or REPO / "release" / ("P-SS14-V11-" + args.platform + ".zip")
         package(args.package, file, args.platform, lib)
     else:
         subprocess.run(

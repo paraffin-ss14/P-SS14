@@ -1,0 +1,56 @@
+# P-SS14 V11. Only host.py run starts this profile on external interfaces.
+# Configure the hostname, operator contact and region before listing it.
+[net]
+bindto = "0.0.0.0"
+port = 12142
+upnp = false
+tickrate = 30
+max_connections = 32
+
+[status]
+enabled = true
+bind = "*:12142"
+
+[auth]
+mode = 1
+allowlocal = false
+
+[build]
+fork_id = "p-robust-ss14"
+
+[hub]
+advertise = false
+tags = "lang:ru"
+# server_url = "ss14://your-host.example:12142/"
+
+[game]
+hostname = "P-SS14 | V11 Stability"
+map = "Saltern"
+map_rotation = false
+lobbyenabled = true
+defaultpreset = "secret"
+auto_pause_empty = true
+soft_max_players = 30
+
+[infolinks]
+discord = ""
+
+[multideck]
+full_plans = false
+
+[physics3d]
+enabled = true
+workers = 4
+gravity = 9.81
+
+[server_performance]
+initial_states_per_tick = 0
+pvs_component_cache = true
+pvs_view_cache = true
+pvs_compact_history = true
+pvs_dense_chunks = true
+pvs_batch_deletions = true
+adaptive_parallelism = true
+adaptive_compression = true
+slow_tick_logging = true
+slow_tick_threshold_ms = 60

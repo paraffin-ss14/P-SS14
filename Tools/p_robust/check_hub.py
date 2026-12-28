@@ -17,7 +17,7 @@ from pathlib import Path
 if not __debug__:
     raise RuntimeError("Run these assertions without python -O.")
 parser = argparse.ArgumentParser(
-    description="Test a trusted, unpacked Windows V10 server with the official SS14.Loader over localhost."
+    description="Test a trusted, unpacked Windows V11 server with the official SS14.Loader over localhost."
 )
 parser.add_argument("server", type=Path)
 parser.add_argument("--out", type=Path)
@@ -156,7 +156,7 @@ def status():
         {k: v for k, v in data.items() if k in ("name", "map", "preset", "players", "round_id", "run_level")},
     )
     req.close()
-    assert data.get("name") == "SS14 - P-RobustToolbox V10"
+    assert data.get("name") == "SS14 - P-RobustToolbox V11"
     assert data["map"] == "Saltern" and data["run_level"] == 1 and data["preset"] == "Sandbox", data
     return data
 
@@ -190,6 +190,9 @@ try:
 
     def inspect(uid, level):
         cmd("inspect " + uid, rf"level={level} falling=False")
+
+    def deck(level):
+        return cmd(f"deckinfo {root} {level}", r"deckgrid=(\d+) revision=(\d+) builds=(\d+) generation=(\d+)")
 
     def stats():
         return cmd(
@@ -402,6 +405,15 @@ try:
     report("PASS: round trip with humanoid via stair interactions")
     put(crew, root, 2, 1)
     use(lift, crew)
+    assert stats()[10] == "1"
+    put(crew, root, -2, 1)
+    time.sleep(.35)
+    assert stats()[10] == "0"
+    inspect(crew, 1)
+    inspect(cargo, 1)
+    report("PASS: departure cancelled as soon as caller left the lift")
+    put(crew, root, 2, 1)
+    use(lift, crew)
     time.sleep(2.6)
     inspect(crew, 2)
     inspect(cargo, 2)
@@ -424,6 +436,21 @@ try:
     closed = stats()
     assert closed[5] == "0" and before[2] == closed[2] and before[3] == closed[3]
     put(crew, upper, 1, 1)
+    bottom_plan, top_plan = deck(1), deck(2)
+    assert bottom_plan[2] != "0" and deck(2).groups() == top_plan.groups()
+    cmd("tile " + upper + " 1 1 empty", "Set empty")
+    time.sleep(.3)
+    # SS14 may parent a falling entity to the map while its tile is absent.
+    cmd("inspect " + crew, r"falling=True .*mobile=False")
+    cmd("tile " + upper + " 1 1 floor", "Set floor")
+    time.sleep(.55)
+    cmd("inspect " + crew, r"level=2 falling=False .*mobile=True")
+    assert stats()[7] == after[7]
+    report("PASS: closing a hole during a fall restored movement on the source floor")
+    assert deck(1)[2] == bottom_plan[2]
+    rebuilt = deck(2)
+    assert rebuilt[2] != top_plan[2] and int(rebuilt[3]) == int(top_plan[3]) + 1
+    report("PASS: only the modified deck rebuilt its plan")
     cmd("tile " + upper + " 1 1 empty", "Set empty")
     time.sleep(2.5)
     inspect(crew, 1)
@@ -519,6 +546,37 @@ try:
     cmd("load ship7 " + new_map + " 2600 2600", "destination is obstructed", 60)
     assert client.poll() is None and status()["players"] == args.pilots
     report("PASS: three decks, openings, gas, tiles and mass restored after round change")
+    base, middle, high = deck(1), deck(2), deck(3)
+    send("delete " + middle[1])
+    wait(rf"Repaired grid={root} removed=1 levels=2 tiles=90\b")
+    repaired = stats()
+    assert repaired[5] == "0" and deck(1)[2] == base[2] and deck(2)[1] == high[1]
+    assert deck(2)[4] != high[4] and deck(2)[2] != middle[2]
+    send("delete " + high[1])
+    wait(rf"Repaired grid={root} removed=1 levels=1 tiles=81\b")
+    assert stats()[1] == "1" and deck(1)[1] == root
+    report("PASS: middle and top deletion preserved the base, remapped indices and cleared upper tiles")
+    scenario = cmd("demo " + new_map + " 3400 3400", demo.re.pattern, 25)
+    root, upper, up, down, lift, back, hatch, build = scenario.groups()
+    crew, cargo = cmd("sample " + root, r"crew=(\d+) cargo=(\d+)").groups()
+    put(crew, root, 2, 1)
+    put(cargo, root, -2, 1)
+    use(lift, crew)
+    assert stats()[10] == "1"
+    put(cargo, root, 2, 0)
+    time.sleep(2.5)
+    inspect(crew, 2)
+    inspect(cargo, 1)
+    report("PASS: cargo arriving after departure stayed behind")
+    put(crew, root, 2, 1)
+    use(lift, crew)
+    assert stats()[10] == "1"
+    send("delete " + upper)
+    wait(rf"Repaired grid={root} removed=1 levels=1 tiles=81\b")
+    assert stats()[10] == "0"
+    inspect(crew, 1)
+    inspect(cargo, 1)
+    report("PASS: deleting lift destination cancelled the active trip")
 finally:
     if p.poll() is None:
         try:
@@ -567,4 +625,4 @@ assert any("ENABLING sandboxing" in l for l in lines)
 assert any("Runlevel changed to: InGame" in l for l in lines)
 for assembly in ("Content.Shared.Database", "Content.Shared", "Content.Client"):
     assert any(assembly + ": Verified IL" in l for l in lines)
-report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V10 server with Rust")
+report("PASS: SS14.Loader, official signed client, local P-RobustToolbox V11 server with Rust")
