@@ -25,8 +25,12 @@ public sealed partial class DeckHatchComponent : Component
     [DataField, AutoNetworkedField] public bool Open;
 }
 
-[RegisterComponent, NetworkedComponent]
-public sealed partial class DeckFallingComponent : Component;
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
+public sealed partial class DeckFallingComponent : Component
+{
+    // One unit is 1/16 of a deck. The server samples the actual BEPU pose.
+    [AutoNetworkedField] public byte Descent;
+}
 
 /// <summary>Use the game's movement gate so a fall cannot be predicted as ordinary walking.</summary>
 public sealed partial class DeckMovementSystem : EntitySystem
