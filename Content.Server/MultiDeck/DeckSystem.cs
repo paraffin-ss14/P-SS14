@@ -40,6 +40,7 @@ public sealed partial class DeckSystem : EntitySystem
     private const float Step = 1f / 60f;
     private readonly Dictionary<EntityUid, Ship> _byGrid = new();
     private readonly List<Ship> _ships = new();
+    private byte _scanPhase;
     private readonly record struct Cell(int Level, Vector2i At);
     private sealed class Ship(EntityUid root, PhysicsWorld3D.DeckTerrain layout, PhysicsWorld3D world)
     {
@@ -47,8 +48,17 @@ public sealed partial class DeckSystem : EntitySystem
         public readonly PhysicsWorld3D.DeckTerrain Layout = layout;
         public readonly PhysicsWorld3D World = world;
         public readonly List<EntityUid> Grids = [root];
+        // Maps created solely for upper levels, indexed like Grids. Never own the base map.
+        public readonly List<EntityUid> UpperMaps = [default];
         public readonly UpperHull Upper = new();
         public readonly Dictionary<int, Plan> Plans = new();
+        public uint Generation;
+        public long PlanBuilds;
+        public long PlanHits;
+        public long LocalPlans;
+        public long SightSent;
+        public long SightSkipped;
+        public long Repairs;
         public long Contacts;
         public float LastImpactJoules;
         public int Breaches;
@@ -77,6 +87,7 @@ public sealed partial class DeckSystem : EntitySystem
     public override void Initialize()
     {
         base.Initialize();
+        Subs.CVar(_cfg, DeckCVars.FullPlans, OnPlanModeChanged, true);
         SubscribeNetworkEvent<DeckLiftSelectEvent>(OnLiftChoice);
         SubscribeNetworkEvent<DeckPlanRequest>(OnPlanRequest);
         SubscribeLocalEvent<TileChangedEvent>(OnTile);
@@ -84,6 +95,9 @@ public sealed partial class DeckSystem : EntitySystem
         SubscribeLocalEvent<WallComponent, ComponentShutdown>(OnWallStop);
         SubscribeLocalEvent<WallComponent, AnchorStateChangedEvent>(OnWallAnchor);
         SubscribeLocalEvent<DeckAccessComponent, InteractHandEvent>(OnAccess);
+        SubscribeLocalEvent<DeckAccessComponent, ComponentStartup>(OnPadStart);
+        SubscribeLocalEvent<DeckAccessComponent, ComponentShutdown>(OnPadStop);
+        SubscribeLocalEvent<DeckAccessComponent, AnchorStateChangedEvent>(OnPadAnchor);
         SubscribeLocalEvent<DeckHatchComponent, InteractHandEvent>(OnHatch);
         SubscribeLocalEvent<DeckHatchComponent, ComponentShutdown>(OnHatchStop);
         SubscribeLocalEvent<DeckHatchComponent, AnchorStateChangedEvent>(OnHatchAnchor);
@@ -160,7 +174,10 @@ public sealed partial class DeckSystem : EntitySystem
             throw;
         }
 
-        var ship = new Ship(root, layout, world);
+        // Separate the first shaft scans of ships spawned in a single tick.
+        // Subsequent updates retain the normal 150 ms scan interval.
+        var ship = new Ship(root, layout, world) { Scan = _scanPhase * .035f };
+        _scanPhase = (byte)((_scanPhase + 1) % 5);
         _ships.Add(ship);
         _byGrid.Add(root, ship);
         UpdateLevels(ship);
@@ -169,12 +186,15 @@ public sealed partial class DeckSystem : EntitySystem
 
     private void UpdateLevels(Ship ship)
     {
+        ship.Generation++;
         for (var i = 0; i < ship.Grids.Count; i++)
         {
             var grid = ship.Grids[i];
             var deck = EnsureComp<DeckLevelComponent>(grid);
             deck.Index = i;
             deck.Count = ship.Grids.Count;
+            deck.FullPlans = _fullPlans;
+            deck.Generation = ship.Generation;
             Dirty(grid, deck);
         }
     }
@@ -195,6 +215,7 @@ public sealed partial class DeckSystem : EntitySystem
             BuildPlatform(grid.Owner, around, radius);
             var index = ship.Grids.Count;
             ship.Grids.Add(grid.Owner);
+            ship.UpperMaps.Add(map);
             _byGrid.Add(grid.Owner, ship);
             foreach (var tile in _map.GetAllTiles(grid.Owner, grid.Comp))
                 ship.DirtyCells.Add(new Cell(index, tile.GridIndices));
@@ -237,6 +258,9 @@ public sealed partial class DeckSystem : EntitySystem
             ship.DirtyCells.Add(new Cell(ship.Grids.IndexOf(grid), CellAt(xf.LocalPosition)));
     }
 
+    private void OnPadStart(Entity<DeckAccessComponent> ent, ref ComponentStartup ev) => Mark(ent.Owner);
+    private void OnPadStop(Entity<DeckAccessComponent> ent, ref ComponentShutdown ev) => Mark(ent.Owner);
+    private void OnPadAnchor(Entity<DeckAccessComponent> ent, ref AnchorStateChangedEvent ev) => Mark(ent.Owner);
     private void OnWallStart(Entity<WallComponent> ent, ref ComponentStartup ev) => Mark(ent.Owner);
     private void OnWallStop(Entity<WallComponent> ent, ref ComponentShutdown ev) => Mark(ent.Owner);
     private void OnWallAnchor(Entity<WallComponent> ent, ref AnchorStateChangedEvent ev) => Mark(ent.Owner);
@@ -251,16 +275,22 @@ public sealed partial class DeckSystem : EntitySystem
         Mark(ent.Owner);
     }
 
-    private void Flush(Ship ship)
+    private void Flush(Ship ship, bool removedUpper = false)
     {
-        if (ship.DirtyCells.Count == 0)
+        if (!removedUpper && ship.DirtyCells.Count == 0)
             return;
 
-        var changed = false;
-        var upperChanged = false;
-        ship.Plans.Clear();
+        var changed = removedUpper;
+        var upperChanged = removedUpper;
+        var invalidated = 0;
         foreach (var cell in ship.DirtyCells)
         {
+            var bit = 1 << cell.Level;
+            if ((invalidated & bit) == 0)
+            {
+                ship.Plans.Remove(cell.Level);
+                invalidated |= bit;
+            }
             var type = ReadCell(ship.Grids[cell.Level], cell.At);
             if (ship.Layout.Set(new DeckCell(cell.At.X, cell.At.Y, cell.Level, type)))
             {
@@ -285,11 +315,7 @@ public sealed partial class DeckSystem : EntitySystem
 
     private void Release(Ship ship)
     {
-        foreach (var uid in ship.Falls.Keys)
-        {
-            if (!TerminatingOrDeleted(uid))
-                RemComp<DeckFallingComponent>(uid);
-        }
+        CancelTransit(ship, 0);
         foreach (var grid in ship.Grids)
         {
             _byGrid.Remove(grid);
@@ -308,18 +334,16 @@ public sealed partial class DeckSystem : EntitySystem
         for (var i = _ships.Count - 1; i >= 0; i--)
         {
             var ship = _ships[i];
-            var deleted = false;
-            foreach (var grid in ship.Grids)
-            {
-                if (!TerminatingOrDeleted(grid))
-                    continue;
-                deleted = true;
-                break;
-            }
-            if (deleted)
+            if (TerminatingOrDeleted(ship.Root))
             {
                 Release(ship);
                 continue;
+            }
+            for (var level = 1; level < ship.Grids.Count; level++)
+            {
+                if (!TerminatingOrDeleted(ship.Grids[level])) continue;
+                RepairLevels(ship, level);
+                break;
             }
 
             var root = Transform(ship.Root);

@@ -1,4 +1,3 @@
-using System.Linq;
 using Content.Shared.Interaction;
 using Content.Shared.MultiDeck;
 using Robust.Shared.Player;
@@ -10,6 +9,13 @@ public sealed partial class DeckSystem
 {
     [Dependency] private SharedInteractionSystem _interaction = default!;
     [Dependency] private IGameTiming _deckTiming = default!;
+
+    private uint _nextTicket;
+    private void CancelMotion(EntityUid uid)
+    {
+        if (!TerminatingOrDeleted(uid))
+            Motion(uid, DeckMotion.Cancel, 0, 0, 0);
+    }
 
     private void Motion(EntityUid user, DeckMotion kind, int from, int to, float duration)
     {
@@ -53,8 +59,10 @@ public sealed partial class DeckSystem
 
         var viewer = Viewer(user);
         viewer.Pad = pad;
+        viewer.Ticket = ++_nextTicket;
+        viewer.Generation = ship.Generation;
         viewer.MenuUntil = _deckTiming.CurTime + TimeSpan.FromSeconds(15);
-        RaiseNetworkEvent(new DeckLiftMenuEvent(GetNetEntity(pad), from, stops), session);
+        RaiseNetworkEvent(new DeckLiftMenuEvent(GetNetEntity(pad), from, stops, viewer.Ticket), session);
         return true;
     }
 
@@ -62,13 +70,13 @@ public sealed partial class DeckSystem
     {
         if (!Enabled || args.SenderSession.AttachedEntity is not { } user ||
             !_viewers.TryGetValue(user, out var viewer) || viewer.Pad is not { } pad ||
-            TerminatingOrDeleted(pad) || GetNetEntity(pad) != msg.Pad)
+            viewer.Ticket != msg.Ticket || TerminatingOrDeleted(pad) || GetNetEntity(pad) != msg.Pad)
             return;
 
         viewer.Pad = null;
         var result = "multi-deck-blocked";
         if (viewer.MenuUntil >= _deckTiming.CurTime && Transform(pad).GridUid is { } grid &&
-            _byGrid.TryGetValue(grid, out var ship) && (uint)msg.Target < ship.Grids.Count &&
+            _byGrid.TryGetValue(grid, out var ship) && viewer.Generation == ship.Generation && (uint)msg.Target < ship.Grids.Count &&
             _blocker.CanInteract(user, pad) && _interaction.InRangeUnobstructed(user, pad))
         {
             var from = ship.Grids.IndexOf(grid);
@@ -83,9 +91,11 @@ public sealed partial class DeckSystem
 
     private string StartLift(Ship ship, EntityUid pad, EntityUid peer, EntityUid user, Cell from, int target)
     {
-        if (ship.Trips.Any(t => t.From.At == from.At || t.User == user))
-            return "multi-deck-busy";
+        foreach (var active in ship.Trips)
+            if (active.From.At == from.At || active.User == user)
+                return "multi-deck-busy";
         var trip = new LiftTrip(pad, peer, user, from, target);
+        BoardLift(ship, trip);
         ship.Trips.Add(trip);
         Motion(user, DeckMotion.Lift, from.Level, target, trip.Remaining);
         return "multi-deck-travelling";

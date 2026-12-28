@@ -47,6 +47,7 @@ public sealed partial class DeckCommand : IConsoleCommand
         pdeck board GRID [PLAYER]
         pdeck leave [PLAYER]
         pdeck stats GRID
+        pdeck deckinfo GRID LEVEL
         pdeck sample GRID
         pdeck routes GRID
         pdeck vents UPPER_GRID open|close
@@ -186,10 +187,19 @@ public sealed partial class DeckSystem
                 return DemoImpact(new MapId(Number(1)), new Vector2(Number(2), Number(3)), args.Length == 5);
             case "demo" when args.Length == 4:
                 return Demo(new MapId(Number(1)), new Vector2(Number(2), Number(3)));
+            case "deckinfo" when args.Length == 3:
+            {
+                var ship = Vessel(Find(1));
+                var level = Number(2) - 1;
+                if (!ship.Demo || (uint)level >= ship.Grids.Count || TerminatingOrDeleted(ship.Grids[level]))
+                    throw new ArgumentException("Choose an existing level of a demo vessel.");
+                var revision = _fullPlans ? GetPlan(ship, level).Revision : 0;
+                return $"deckgrid={GetNetEntity(ship.Grids[level])} revision={revision} builds={ship.PlanBuilds} generation={ship.Generation}";
+            }
             case "stats" when args.Length == 2:
             {
                 var ship = Vessel(Find(1));
-                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount} contacts={ship.Contacts} upperMass={ship.Upper.Mass} impactJ={ship.LastImpactJoules:F0} breaches={ship.Breaches} ducts={ship.Ducts.Count} ignitions={ship.Ignitions} idleShaftScans={ship.IdleShaftScans} balancedVents={ship.BalancedVents} hullBatches={Robust.Server.Physics3D.UpperHull.NativePairBatches}");
+                return FormattableString.Invariant($"levels={ship.Grids.Count} tiles={ship.Layout.Count} mass={ship.Layout.Mass:F1} rebuilds={ship.Rebuilds} openings={ship.Openings.Count} falls={ship.Falls.Count} landed={ship.Landed} drop={ship.LastDrop:F2} gasMoles={ship.Exchanged:F3} lifts={ship.Trips.Count} cabinKPa={Air(ship.Root, Vector2i.Zero)?.Pressure:F2} regions={ship.Layout.RegionCount} shapes={ship.Layout.ShapeCount} contacts={ship.Contacts} upperMass={ship.Upper.Mass} impactJ={ship.LastImpactJoules:F0} breaches={ship.Breaches} ducts={ship.Ducts.Count} ignitions={ship.Ignitions} idleShaftScans={ship.IdleShaftScans} balancedVents={ship.BalancedVents} planBuilds={ship.PlanBuilds} planHits={ship.PlanHits} localPlans={ship.LocalPlans} viewSent={ship.SightSent} viewSkipped={ship.SightSkipped} repairs={ship.Repairs} hullBatches={Robust.Server.Physics3D.UpperHull.NativePairBatches}");
             }
             case "board" when args.Length is 2 or 3:
             {

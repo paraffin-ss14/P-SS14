@@ -292,6 +292,7 @@ public sealed partial class DeckSystem
             {
                 var grid = grids[i];
                 ship.Grids.Add(grid);
+                ship.UpperMaps.Add(maps[i]);
                 _byGrid.Add(grid,ship);
                 foreach (var tile in _map.GetAllTiles(grid, Comp<MapGridComponent>(grid)))
                     ship.DirtyCells.Add(new Cell(i, tile.GridIndices));

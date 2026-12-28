@@ -14,6 +14,32 @@ public sealed partial class DeckSystem
     private const int DenseShafts = 6;
     private readonly HashSet<Cell> _possibleFalls = new();
 
+    private static void RefreshSectors(Ship ship)
+    {
+        if (!ship.SectorsDirty) return;
+        ship.Sectors.Clear();
+        foreach (var cell in ship.Openings)
+        {
+            var key = Sector.Of(cell);
+            ship.Sectors[key] = ship.Sectors.GetValueOrDefault(key) + 1;
+        }
+        ship.SectorsDirty = false;
+    }
+
+    private static bool HasNearbyOpening(Ship ship, int level, Vector2i at)
+    {
+        RefreshSectors(ship);
+        // Same six-tile radius as ObserveOpenings, including negative coordinates.
+        for (var y = (at.Y - 6) >> 3; y <= (at.Y + 6) >> 3; y++)
+        for (var x = (at.X - 6) >> 3; x <= (at.X + 6) >> 3; x++)
+        {
+            if (ship.Sectors.ContainsKey(new Sector(level, x, y)) ||
+                ship.Sectors.ContainsKey(new Sector(level + 1, x, y)))
+                return true;
+        }
+        return false;
+    }
+
     private void ScanSectors(Ship ship)
     {
         if (ship.Openings.Count == 0 || Gravity <= 0)
@@ -25,16 +51,7 @@ public sealed partial class DeckSystem
             return;
         }
 
-        if (ship.SectorsDirty)
-        {
-            ship.Sectors.Clear();
-            foreach (var cell in ship.Openings)
-            {
-                var key = Sector.Of(cell);
-                ship.Sectors[key] = ship.Sectors.GetValueOrDefault(key) + 1;
-            }
-            ship.SectorsDirty = false;
-        }
+        RefreshSectors(ship);
 
         _possibleFalls.Clear();
         foreach (var (key, count) in ship.Sectors)

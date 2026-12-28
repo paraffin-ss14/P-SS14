@@ -32,6 +32,13 @@ public sealed partial class DeckSystem
         for (var i = ship.Trips.Count - 1; i >= 0; i--)
         {
             var trip = ship.Trips[i];
+            if (!Near(trip.User, ship.Grids[trip.From.Level], trip.From.At) ||
+                TerminatingOrDeleted(trip.Pad) || TerminatingOrDeleted(trip.Peer))
+            {
+                ship.Trips.RemoveAt(i);
+                CancelMotion(trip.User);
+                continue;
+            }
             trip.Remaining -= dt;
             if (trip.Remaining > 0)
                 continue;
@@ -46,7 +53,7 @@ public sealed partial class DeckSystem
         if (ship.Scan <= 0 && Enabled)
         {
             ship.Scan = .15f;
-            ExchangeOpenings(ship);
+            if (ship.Openings.Count > 0) ExchangeOpenings(ship);
             foreach (var duct in ship.Ducts)
             {
                 if (ship.Openings.Contains(duct)) continue;
@@ -75,7 +82,8 @@ public sealed partial class DeckSystem
         if (ship.Falls.Count == 0)
             return;
 
-        ship.World.SetGravity(-Vector3.UnitZ * Gravity);
+        var gravityValue = Gravity;
+        ship.World.SetGravity(-Vector3.UnitZ * gravityValue);
         ship.Accumulator += Math.Clamp(dt, 0, Step * 8);
         while (ship.Accumulator >= Step && ship.Falls.Count > 0)
         {
@@ -84,7 +92,7 @@ public sealed partial class DeckSystem
             _finished.Clear();
             foreach (var (uid, fall) in ship.Falls)
             {
-                if (AdvanceFall(ship, uid, fall))
+                if (AdvanceFall(ship, uid, fall, gravityValue))
                     _finished.Add(uid);
             }
 
@@ -129,13 +137,16 @@ public sealed partial class DeckSystem
         }
     }
 
-    private bool AdvanceFall(Ship ship, EntityUid uid, Fall fall)
+    private bool AdvanceFall(Ship ship, EntityUid uid, Fall fall, float gravity)
     {
         var src = ship.Grids[fall.From];
         fall.Elapsed += Step;
-        if (!Enabled || Gravity <= 0 || !CanTravel(uid, src) || CellAt(Local(uid, src)) != fall.At ||
+        if (!Enabled || gravity <= 0 || !CanTravel(uid, src) || CellAt(Local(uid, src)) != fall.At ||
             !IsHole(src, fall.At) || fall.Elapsed > 10 || Landing(ship, fall.From, fall.At) is not { } target)
+        {
+            CancelMotion(uid);
             return true;
+        }
 
         var motion = ship.World.GetMotion(uid);
         var descent = (byte)Math.Clamp((fall.From + (Radius - motion.Position.Z) / DeckLayout.Height) * 16, 0, 255);
@@ -147,7 +158,10 @@ public sealed partial class DeckSystem
         fall.MaxSpeed = Math.Max(fall.MaxSpeed, -motion.Velocity.Z);
         var floor = target * DeckLayout.Height;
         if (motion.Position.Z < floor - .1f)
+        {
+            CancelMotion(uid);
             return true;
+        }
         if (motion.Position.Z > floor + Radius + .025f || Math.Abs(motion.Velocity.Z) > .3f)
             return false;
 

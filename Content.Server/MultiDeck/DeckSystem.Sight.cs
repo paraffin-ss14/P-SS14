@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Numerics;
 using Content.Shared.Chemistry.Components;
 using Content.Shared.Eye.Blinding.Systems;
@@ -28,6 +27,8 @@ public sealed partial class DeckSystem
     private sealed class Observer
     {
         public EntityUid? Pad;
+        public uint Ticket;
+        public uint Generation;
         public TimeSpan MenuUntil;
         public TimeSpan NextPlan;
         public EntityUid Grid;
@@ -54,27 +55,44 @@ public sealed partial class DeckSystem
         return true;
     }
 
+    private bool Unchanged(DeckViewCell[] last)
+    {
+        if (_visible.Count != last.Length) return false;
+        for (var i = 0; i < last.Length; i++)
+            if (_visible[i] != last[i]) return false;
+        return true;
+    }
+
     private void UpdateSight(float dt)
     {
         if ((_sightDelay -= dt) > 0) return;
         _sightDelay = .16f;
         _sightStep++;
         _projections.Clear();
+        // With no openings only existing viewers can need an empty update or expiry.
+        if (_viewers.Count == 0 && !_ships.Exists(static ship => ship.Openings.Count != 0))
+            return;
         if (_ships.Count > 0 && _players.PlayerCount > 0)
         {
             foreach (var session in _players.Sessions)
             {
                 if (session.AttachedEntity is not { } user || !CanLook(user, out var grid))
                     continue;
+                var ship = _byGrid[grid];
+                if (ship.Openings.Count == 0 && !_viewers.ContainsKey(user))
+                    continue;
                 var state = Viewer(user);
                 state.Seen = _sightStep;
-                var ship = _byGrid[grid];
                 _visible.Clear();
                 if (ship.Openings.Count != 0 && !_map.IsPaused(Transform(grid).MapID))
                     ObserveOpenings(user, grid, ship);
-                var unchanged = state.Grid == grid && _visible.SequenceEqual(state.Last);
+                var unchanged = state.Grid == grid && Unchanged(state.Last);
                 if (unchanged && (_visible.Count == 0 || _sightStep - state.Sent < 5))
+                {
+                    ship.SightSkipped++;
                     continue;
+                }
+                ship.SightSent++;
                 if (!unchanged)
                     state.Last = _visible.ToArray();
                 state.Grid = grid;
@@ -109,6 +127,8 @@ public sealed partial class DeckSystem
             }
             return;
         }
+
+        if (!HasNearbyOpening(ship, level, at)) return;
 
         // Iterate from the nearest ring outwards. A giant station has the
         // same upper bound as a small ship, even with an entire floor missing.

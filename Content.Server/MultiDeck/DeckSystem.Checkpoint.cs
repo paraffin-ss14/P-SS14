@@ -255,12 +255,14 @@ public sealed partial class DeckSystem
                     {
                         var path = $"{key}-{i}.yml";
                         using var input = new StreamReader(OpenEntry(path));
-                        maps.Add(_map.CreateMap(out var id));
+                        var upperMap = _map.CreateMap(out var id);
+                        maps.Add(upperMap);
                         if (!_deckLoader.TryLoadGrid(id,input,path,out var loaded))
                             throw new InvalidDataException("Missing deck.");
                         var grid = loaded.Value.Owner;
                         _shuttles.Disable(grid);
                         ship.Grids.Add(grid);
+                        ship.UpperMaps.Add(upperMap);
                         _byGrid.Add(grid,ship);
                         foreach (var tile in _map.GetAllTiles(grid,Comp<MapGridComponent>(grid)))
                             ship.DirtyCells.Add(new Cell(i+1,tile.GridIndices));

@@ -21,6 +21,7 @@ public sealed partial class DeckSystem
         public readonly EntityUid User = user;
         public readonly Cell From = from;
         public readonly int Target = target;
+        public List<EntityUid>? Passengers;
         public float Remaining = 1.5f * Math.Abs(target - from.Level);
     }
 
@@ -112,26 +113,42 @@ public sealed partial class DeckSystem
         return StartLift(ship, pad, peer.Value, user, new Cell(from, at), target);
     }
 
+    private bool OnPlatform(EntityUid uid, EntityUid grid, Vector2i at)
+        => CanTravel(uid, grid) && !HasComp<DeckFallingComponent>(uid) &&
+           Transform(uid).GridUid == grid && CellAt(Local(uid, grid)) == at;
+
+    private void BoardLift(Ship ship, LiftTrip trip)
+    {
+        var grid = ship.Grids[trip.From.Level];
+        _nearby.Clear();
+        _lookup.GetEntitiesInRange(new EntityCoordinates(grid, Center(trip.From.At)), .76f, _nearby, LookupFlags.Uncontained);
+        foreach (var uid in _nearby)
+            if (uid != trip.User && OnPlatform(uid, grid, trip.From.At))
+                (trip.Passengers ??= new()).Add(uid);
+    }
+
     private void CompleteLift(Ship ship, LiftTrip trip)
     {
         var at = trip.From.At;
         var src = ship.Grids[trip.From.Level];
         var dest = ship.Grids[trip.Target];
-        if (!Near(trip.User, src, at) || !Clear(src, at) || !Clear(dest, at) ||
+        if (!Enabled || !Near(trip.User, src, at) || !Clear(src, at) || !Clear(dest, at) ||
+            (_players.TryGetSessionByEntity(trip.User, out _) &&
+             (TerminatingOrDeleted(trip.Pad) || !_blocker.CanInteract(trip.User, trip.Pad) ||
+              !_interaction.InRangeUnobstructed(trip.User, trip.Pad))) ||
             Stop(ship, trip.From.Level, at) != trip.Pad || Stop(ship, trip.Target, at) != trip.Peer ||
             (LiftStops(ship, trip.From.Level, at) & (1 << trip.Target)) == 0)
         {
-            Motion(trip.User, DeckMotion.Cancel, 0, 0, 0);
+            CancelMotion(trip.User);
             return;
         }
 
-        var cargo = _lookup.GetEntitiesInRange(new EntityCoordinates(src, Center(at)), .76f, LookupFlags.Uncontained);
-        foreach (var uid in cargo)
+        // A late arrival is waiting for the next trip.
+        if (trip.Passengers != null)
         {
-            if (uid == trip.User || !CanTravel(uid, src) || HasComp<DeckFallingComponent>(uid) ||
-                CellAt(Local(uid, src)) != at)
-                continue;
-            Transfer(uid, dest, at);
+            foreach (var uid in trip.Passengers)
+                if (OnPlatform(uid, src, at))
+                    Transfer(uid, dest, at);
         }
         Transfer(trip.User, dest, at);
     }
